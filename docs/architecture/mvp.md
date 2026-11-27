@@ -22,7 +22,7 @@
 | Next.js SSR | เปลี่ยนเป็น static | ไม่ต้องมี Node ตอนรันบน Pi |
 
 ## 2. สถาปัตยกรรมภาพรวม
-Pi 1 ตัวต่อเครื่องจักร 1 เครื่อง, 2 container:
+Pi 1 ตัว + MPU6050 1 ตัว ย้ายไปติดทีละเครื่องจักร (หลาย machine ต่อ Pi, active ได้ทีละเครื่อง; ดู docs/decisions/0002-machines-per-device.md), 2 container:
 - `app`: FastAPI + static web + sensor reader + analysis + SQLite (แยกเป็น `sensor-worker` ได้ภายหลังถ้า reader มี jitter)
 - `cloudflared`: Cloudflare Tunnel
 ผู้ใช้เข้า Dashboard ผ่าน `vimpac.local` (mDNS) หรือผ่าน Cloudflare Tunnel (`<name>.vimpac.site`)
