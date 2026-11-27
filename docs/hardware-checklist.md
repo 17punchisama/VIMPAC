@@ -16,3 +16,16 @@
 | วิธีสร้างความผิดปกติจำลองที่ปลอดภัย | TBD | [ ] |
 | โดเมน vimpac.site และ API token (เครื่องพัฒนาเท่านั้น) | TBD | [ ] |
 | วิธีคืนค่า hotspot/เข้าถึงเครื่องเมื่อ Wi-Fi เชื่อมไม่ได้ | TBD | [ ] |
+
+## เพิ่มจาก infra (3.6) — ต้องทดสอบบน Pi จริง
+| รายการ | ค่า | ยืนยันแล้ว |
+|---|---|---|
+| Image ARM64 build และรันบน Pi 5 ได้ (`make build-arm64`) | ยังไม่ได้ทดสอบ | [ ] |
+| gid ของกลุ่ม i2c บน host (สำหรับ `group_add` ใน compose) | TBD | [ ] |
+| container uid/gid 10001 เขียน volume `/data` และอ่าน `/dev/i2c-1` ได้ | TBD | [ ] |
+| NetworkManager ใช้ interface ชื่ออะไร (handler ใช้ `wlan0`) | TBD | [ ] |
+| `nmcli --ask` อ่านรหัสผ่านจาก stdin ได้ในเวอร์ชันบน Pi | TBD | [ ] |
+| socket `/run/vimpac/wifi.sock` เข้าถึงได้จาก container (สิทธิ์กลุ่ม vimpac) | TBD | [ ] |
+| `read_only: true` + tmpfs `/tmp` ไม่ทำให้แอปพัง | TBD | [ ] |
+| การเปิดพอร์ต 8000 สู่ LAN (compose `ports`) ตามที่ผู้ใช้ต้องการ | TBD (ผู้ใช้ตัดสิน) | [ ] |
+| `provision-device.py --apply` กับ Cloudflare API จริง (endpoint ถูกต้อง) | ยังไม่เคยรัน | [ ] |

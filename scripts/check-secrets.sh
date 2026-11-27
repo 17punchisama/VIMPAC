@@ -18,7 +18,8 @@ pat2='(-----BEGIN [A-Z ]*PRIVATE KEY-----|eyJ[A-Za-z0-9_-]{30,}|AKIA[0-9A-Z]{16}
 
 for f in $files; do
   [ -f "$f" ] || continue
-  if grep -InEi "$pat1" "$f" | grep -vEi '(CHANGE_ME|placeholder|example|\$\{)' ; then
+  # Skips placeholders and values that are function calls (e.g. token = client.get_token(x)).
+  if grep -InEi "$pat1" "$f" | grep -vEi '(CHANGE_ME|placeholder|example|\$\{|[:=][[:space:]]*[A-Za-z_][A-Za-z0-9_.]*\()' ; then
     echo "  ^ possible secret in $f"; status=1
   fi
   if grep -InE "$pat2" "$f"; then

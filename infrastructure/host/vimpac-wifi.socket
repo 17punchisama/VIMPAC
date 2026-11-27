@@ -1,0 +1,17 @@
+# Host-side Wi-Fi control socket (systemd). Only the fixed commands in vimpac-wifi-handler.sh are accepted.
+# Install: see infrastructure/host/README.md
+[Unit]
+Description=VIMPAC Wi-Fi control socket
+
+[Socket]
+ListenStream=/run/vimpac/wifi.sock
+Accept=yes
+# Group 'vimpac' must have gid 10001 to match the container user (apps/api/Dockerfile). TBD: confirm on Pi.
+SocketUser=root
+SocketGroup=vimpac
+SocketMode=0660
+DirectoryMode=0750
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target

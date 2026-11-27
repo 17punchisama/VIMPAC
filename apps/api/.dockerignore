@@ -1,0 +1,13 @@
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.venv
+tests
+.env
+.env.*
+*.db
+*.db-wal
+*.db-shm
+*.onnx
+Dockerfile
+.dockerignore

@@ -1,0 +1,22 @@
+[Unit]
+Description=VIMPAC Wi-Fi control handler (one connection)
+Requires=NetworkManager.service
+
+[Service]
+Type=simple
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+ExecStart=/usr/local/lib/vimpac/vimpac-wifi-handler.sh
+TimeoutStartSec=45
+# The handler talks to NetworkManager over D-Bus via nmcli; keep everything else locked down.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes

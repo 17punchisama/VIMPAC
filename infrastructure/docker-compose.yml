@@ -1,21 +1,40 @@
-# VIMPAC compose stub (one Pi per machine). See docs/architecture/mvp.md section 2.
+# VIMPAC compose (one Pi, one sensor, several machines; see docs/decisions/0002-machines-per-device.md).
 # Forbidden: privileged, docker socket mount, mounting "/".
+# Not yet validated on a real Pi: see docs/hardware-checklist.md.
 services:
   app:
     build:
       context: ../apps/api
+    image: vimpac-api:local
     env_file: ../.env
-    expose:
-      - "8000"            # internal only; reached by cloudflared and (TBD) host mDNS proxy
+    environment:
+      # Fixed host-service socket for Wi-Fi commands (contract for backend-api). Not a secret.
+      - WIFI_SOCKET_PATH=/run/vimpac/wifi.sock
+    ports:
+      # TBD(user): LAN access for vimpac.local / IP fallback. Authentication is still required.
+      # Remove this to make the dashboard reachable only through the tunnel.
+      - "8000:8000"
     volumes:
       - vimpac_data:/data
+      # Directory (not "/") holding the socket of the host Wi-Fi service (infrastructure/host).
+      - /run/vimpac:/run/vimpac
     devices:
       # TBD: must be confirmed on the real Pi (`ls /dev/i2c-1`, `i2cdetect -y 1`).
-      # See docs/hardware-checklist.md
       - /dev/i2c-1:/dev/i2c-1
+    # TBD: the container runs as uid/gid 10001. Access to /dev/i2c-1 and the socket needs a matching group;
+    # uncomment and set the host i2c group id once known (`getent group i2c` on the Pi).
+    # group_add:
+    #   - "<i2c-gid>"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
-      # TBD: assumes Python in image and GET /api/v1/health (see contracts/openapi.yaml)
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health', timeout=3)"]
+      # Assumes GET /api/v1/health (contracts/openapi.yaml).
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -28,8 +47,12 @@ services:
     environment:
       # Per-device tunnel token only (from .env). Never a Cloudflare API token.
       - TUNNEL_TOKEN=${CLOUDFLARED_TUNNEL_TOKEN}
-    # Origin is http://app:8000 ONLY. For a token-run (remotely managed) tunnel the
-    # ingress rule is set at provisioning time by tools/provision-device.py, not here.
+    # Origin is http://app:8000 ONLY. For a token-run (remotely managed) tunnel the ingress rule is set
+    # at provisioning time by tools/provision-device.py, not here.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       - app
     restart: unless-stopped
