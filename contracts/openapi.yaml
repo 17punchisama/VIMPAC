@@ -85,11 +85,12 @@ paths:
   /users/{userId}:
     delete:
       tags: [users]
-      summary: Delete user (audited)
+      summary: Delete user (audited). 409 if it is the last remaining user (no recovery path otherwise).
       parameters:
         - {name: userId, in: path, required: true, schema: {type: integer}}
       responses:
         '204': {description: Deleted}
+        '409': {$ref: '#/components/responses/Error'}
   /machines:
     get:
       tags: [machines]
@@ -150,9 +151,10 @@ paths:
         '200': {description: Updated}
     delete:
       tags: [machines]
-      summary: Delete machine and its data (audited)
+      summary: Delete machine and its data (audited). 409 if it is active while collecting a baseline.
       responses:
         '204': {description: Deleted}
+        '409': {$ref: '#/components/responses/Error'}
   /machines/{machineId}/activate:
     post:
       tags: [machines]
@@ -206,7 +208,7 @@ paths:
               schema: {$ref: '#/components/schemas/SensorConfig'}
     put:
       tags: [sensors]
-      summary: Update sensor config (audited)
+      summary: Update sensor config (audited). 409 while a baseline is collecting. Starts a new capture session.
       requestBody:
         required: true
         content:
@@ -214,10 +216,11 @@ paths:
             schema: {$ref: '#/components/schemas/SensorConfig'}
       responses:
         '200': {description: Updated}
+        '409': {$ref: '#/components/responses/Error'}
   /sensors/latest:
     get:
       tags: [sensors]
-      summary: Latest waveform and spectrum for live view (WebSocket stream TBD)
+      summary: Latest waveform and spectrum of the ACTIVE machine (device-level; machine_id in the payload). Live stream is /live.
       responses:
         '200':
           description: OK
@@ -298,7 +301,7 @@ paths:
       - {name: eventId, in: path, required: true, schema: {type: integer}}
     get:
       tags: [anomaly]
-      summary: Download raw capture of an event as CSV (columns TBD, see raw_captures in db-schema.sql)
+      summary: Download raw capture of an event as CSV. Time basis = start_seq / sample_rate; response header X-Time-Synced tells if wall time is trustworthy. Columns TBD.
       responses:
         '200':
           description: CSV
@@ -379,7 +382,7 @@ paths:
       tags: [sensors]
       summary: |
         WebSocket upgrade for the Live screen (waveform + spectrum of the active machine).
-        Requires session cookie (checked at upgrade). Server pushes LiveFrame messages as JSON.
+        Streams the ACTIVE machine only (frames carry machine_id). Requires session cookie (checked at upgrade). Server pushes LiveFrame messages as JSON.
         Pause/resume is client-side. Rate and frame size TBD.
       responses:
         '101': {description: Switching Protocols}
@@ -518,7 +521,7 @@ components:
           description: "latest window; axis-combined or per-axis TBD (see features.md)"
           properties:
             rms: {type: number}
-            dominant_frequency_hz: {type: number}
+            dominant_frequency: {type: number, description: Hz}
             crest_factor: {type: number}
             kurtosis: {type: number}
         latest_signal: {$ref: '#/components/schemas/LatestSignal'}
@@ -564,7 +567,7 @@ components:
       type: object
       properties:
         active_machine_id: {type: [integer, 'null'], description: machine the sensor is currently attributed to}
-        state: {type: string, enum: [normal, watch, anomaly, offline], description: "state of the active machine; offline = device unreachable"}
+        state: {type: [string, 'null'], enum: [normal, watch, anomaly, no_data, null], description: "state of the active machine; null/no_data when no machine is active. 'Offline' (device unreachable) is derived by the client when requests fail; the device never reports it."}
         last_update: {type: string, format: date-time}
         time_synced: {type: boolean, description: "false => timestamps flagged as unsynced"}
         sensor_ok: {type: boolean}
@@ -601,7 +604,10 @@ components:
         id: {type: integer}
         started_at: {type: string, format: date-time}
         ended_at: {type: [string, 'null'], format: date-time}
-        peak_score: {type: number}
+        machine_id: {type: integer}
+        kind: {type: string, enum: [anomaly, error]}
+        time_synced: {type: boolean}
+        peak_score: {type: [number, 'null']}
         false_alarm: {type: boolean}
         has_raw: {type: boolean}
         detector: {type: string, enum: [statistical, ml]}
@@ -619,8 +625,8 @@ components:
         detector: {type: string, enum: [statistical, ml]}
         sensitivity: {type: string, enum: [low, medium, high]}
         consecutive_windows: {type: integer, description: "TBD default"}
-        model_name: {type: [string, 'null']}
-        model_version: {type: [string, 'null']}
+        model_name: {type: [string, 'null'], readOnly: true, description: from manifest.json of the loaded model}
+        model_version: {type: [string, 'null'], readOnly: true}
     NetworkStatus:
       type: object
       properties:

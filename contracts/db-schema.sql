@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS machines (
     active      INTEGER NOT NULL DEFAULT 0,       -- sensor currently mounted here; at most one row = 1
     detector    TEXT NOT NULL DEFAULT 'statistical' CHECK (detector IN ('statistical','ml')),
     sensitivity TEXT NOT NULL DEFAULT 'medium' CHECK (sensitivity IN ('low','medium','high')),
+    consecutive_windows INTEGER,                  -- NULL = use default (TBD)
     created_at  TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_machines_one_active ON machines(active) WHERE active = 1;
@@ -48,11 +49,25 @@ CREATE TABLE IF NOT EXISTS baselines (
     active       INTEGER NOT NULL DEFAULT 0
 );
 
+-- One continuous reader run on one machine with fixed sample_rate/range. window_index restarts per session,
+-- so a reader restart, re-activation or sample-rate change starts a new session (no key collisions).
+CREATE TABLE IF NOT EXISTS capture_sessions (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    machine_id  INTEGER NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
+    started_at  TEXT,                         -- best-effort wall clock
+    time_synced INTEGER NOT NULL DEFAULT 0,
+    sample_rate REAL NOT NULL,
+    range_g     INTEGER NOT NULL,
+    ended_at    TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_capture_sessions_machine ON capture_sessions(machine_id, started_at);
+
 CREATE TABLE IF NOT EXISTS feature_windows (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     machine_id   INTEGER NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
-    window_index INTEGER NOT NULL,            -- sequence-based
-    t_start      REAL NOT NULL,               -- seconds from sequence/sample_rate
+    session_id   INTEGER NOT NULL REFERENCES capture_sessions(id) ON DELETE CASCADE,
+    window_index INTEGER NOT NULL,            -- sequence within session
+    t_start      REAL NOT NULL,               -- seconds since session start = window_index*(size-overlap)/sample_rate
     wall_time    TEXT,                        -- best-effort wall clock
     time_synced  INTEGER NOT NULL DEFAULT 0,
     sample_rate  REAL NOT NULL,
@@ -60,10 +75,10 @@ CREATE TABLE IF NOT EXISTS feature_windows (
     features_json TEXT NOT NULL,              -- keys per contracts/features.md
     dropped_samples INTEGER NOT NULL DEFAULT 0,
     complete     INTEGER NOT NULL DEFAULT 1,  -- 0 = incomplete (overflow/dropped); never fed to a model
-    UNIQUE (machine_id, window_index)
+    UNIQUE (session_id, window_index)
 );
 CREATE INDEX IF NOT EXISTS idx_feature_windows_time ON feature_windows(machine_id, wall_time);
-CREATE INDEX IF NOT EXISTS idx_feature_windows_index ON feature_windows(window_index);
+CREATE INDEX IF NOT EXISTS idx_feature_windows_session ON feature_windows(session_id, window_index);
 
 CREATE TABLE IF NOT EXISTS anomaly_scores (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -96,6 +111,9 @@ CREATE TABLE IF NOT EXISTS raw_captures (
     sample_rate REAL NOT NULL,
     range_g     INTEGER NOT NULL,
     n_samples   INTEGER NOT NULL,
+    start_session_id INTEGER REFERENCES capture_sessions(id),
+    start_seq   INTEGER,                          -- first sample sequence number (time basis for CSV)
+    time_synced INTEGER NOT NULL DEFAULT 0,
     data        BLOB NOT NULL,                    -- format TBD (e.g. interleaved x,y,z); size/count capped by retention
     created_at  TEXT NOT NULL
 );

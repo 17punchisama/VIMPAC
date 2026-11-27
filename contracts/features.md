@@ -12,7 +12,8 @@
 3. คูณ window function: Hann
 4. FFT (rfft) → สเปกตรัมด้านเดียว
 5. สกัด feature ต่อแกน
-- เวลาของหน้าต่าง = `window_index × (window_size − overlap) ÷ sample_rate` ไม่ใช้เวลาระบบ
+- เวลาของหน้าต่าง = `window_index × (window_size − overlap) ÷ sample_rate` นับจากต้น capture session (ไม่ใช้เวลาระบบ)
+- capture session ใหม่เริ่มเมื่อ reader รีสตาร์ท, ย้าย/activate เซ็นเซอร์ หรือเปลี่ยน sample rate/ช่วงวัด (`capture_sessions` ใน db-schema.sql) `window_index` นับใหม่ทุก session
 - หน้าต่างที่ไม่สมบูรณ์ (FIFO overflow / sample หลุด) ต้อง flag `complete = 0` และห้ามส่งเข้าโมเดลหรือ baseline
 
 ## พารามิเตอร์
@@ -23,6 +24,8 @@
 | sample rate | TBD ตั้งค่าได้; ความถี่สูงสุดที่ตรวจได้ = sample_rate ÷ 2 | ยืนยันบน Pi (docs/hardware-checklist.md) |
 | ช่วงวัด | ±2/4/8/16 g ตั้งค่าได้ | mvp.md §4 |
 | DC removal | ลบ mean ของหน้าต่าง | ข้อเสนอ |
+| rms/peak/crest/kurtosis | คำนวณจากสัญญาณ time-domain หลังตัด DC **ก่อน**คูณ Hann (ไม่ให้ window บิดค่า) | ข้อเสนอ รอยืนยัน |
+| dominant_frequency/band_energy | คำนวณจากสเปกตรัมหลังคูณ Hann | ข้อเสนอ รอยืนยัน |
 | window function | Hann | mvp.md §4 |
 | การปรับสเกลสเปกตรัม | TBD (เช่น แก้ coherent gain ของ Hann) | รอผู้ใช้ |
 | หน่วยของค่าเร่ง | g (แปลงจาก LSB ตามช่วงวัด) | ข้อเสนอ |
