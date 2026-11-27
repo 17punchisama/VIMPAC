@@ -1,35 +1,50 @@
-# Feature Contract (STUB)
+# Feature Contract
 
-สถานะ: **stub** — ค่าที่ต้องอ่านจาก `prototype/` ยังเป็น TBD เพราะ `prototype/` ยังไม่อยู่ใน repo
-(ผู้ใช้ยืนยันว่าไม่มี prototype ณ ตอน bootstrap) การเปลี่ยนสัญญานี้ต้องถามผู้ใช้ก่อน (ดู CLAUDE.md)
+สถานะ: **ร่าง (draft)** รอผู้ใช้ยืนยัน — การเปลี่ยนสัญญานี้ต้องถามผู้ใช้ก่อน (ดู CLAUDE.md)
+เจ้าของร่วม: ml-anomaly + sensor-signal
 
-ที่มาของค่า: อ้างอิง docs/architecture/mvp.md §4 สำหรับขั้นตอนและรายชื่อ feature; ค่าตัวเลขจริงยังไม่มีที่มา
+ที่มาของค่า: ขั้นตอนและรายชื่อ feature มาจาก docs/architecture/mvp.md §4 ส่วนนิยามสูตรด้านล่างเป็น **ข้อเสนอมาตรฐาน**
+เพราะ `prototype/` ไม่อยู่ใน repo (ผู้ใช้ยืนยันว่าไม่มี) จึงยังไม่มีค่าจริงจากต้นแบบ ทุกค่าที่ระบุ TBD ต้องกำหนดก่อนเขียนโค้ด analysis
 
-## ขั้นตอนประมวลผล (จาก mvp.md §4)
-แบ่งหน้าต่างขนาดคงที่ → ตัด DC → window function (Hann) → FFT → สกัด feature ต่อแกน
+## ขั้นตอนประมวลผล (mvp.md §4)
+1. แบ่งหน้าต่างขนาดคงที่ต่อแกน (x, y, z) จาก SampleSource
+2. ตัด DC: ลบค่าเฉลี่ยของหน้าต่าง (ต่อแกน)
+3. คูณ window function: Hann
+4. FFT (rfft) → สเปกตรัมด้านเดียว
+5. สกัด feature ต่อแกน
+- เวลาของหน้าต่าง = `window_index × (window_size − overlap) ÷ sample_rate` ไม่ใช้เวลาระบบ
+- หน้าต่างที่ไม่สมบูรณ์ (FIFO overflow / sample หลุด) ต้อง flag `complete = 0` และห้ามส่งเข้าโมเดลหรือ baseline
 
-| พารามิเตอร์ | ค่า | ที่มา |
+## พารามิเตอร์
+| พารามิเตอร์ | ค่า | สถานะ |
 |---|---|---|
-| ขนาดหน้าต่าง (samples) | TBD | prototype/ (ไม่มี) |
-| overlap | TBD | prototype/ (ไม่มี) |
-| sample rate | TBD (ตั้งค่าได้, ยืนยันบน Pi) | docs/hardware-checklist.md |
-| การตัด DC | ลบค่าเฉลี่ยของหน้าต่าง (ยืนยันกับ prototype) | mvp.md §4 |
-| window function | Hann | mvp.md §4 |
+| ขนาดหน้าต่าง (samples) | TBD (ข้อเสนอ: ยกกำลังสอง) | รอ prototype/ หรือผู้ใช้ |
+| overlap | TBD | รอผู้ใช้ |
+| sample rate | TBD ตั้งค่าได้; ความถี่สูงสุดที่ตรวจได้ = sample_rate ÷ 2 | ยืนยันบน Pi (docs/hardware-checklist.md) |
 | ช่วงวัด | ±2/4/8/16 g ตั้งค่าได้ | mvp.md §4 |
+| DC removal | ลบ mean ของหน้าต่าง | ข้อเสนอ |
+| window function | Hann | mvp.md §4 |
+| การปรับสเกลสเปกตรัม | TBD (เช่น แก้ coherent gain ของ Hann) | รอผู้ใช้ |
+| หน่วยของค่าเร่ง | g (แปลงจาก LSB ตามช่วงวัด) | ข้อเสนอ |
 
 ## Feature ต่อแกน (แกน x, y, z)
-| ชื่อ | หน่วย | นิยาม |
+| ชื่อ | หน่วย | นิยาม (ข้อเสนอ) |
 |---|---|---|
-| rms | g | TBD (ยืนยันกับ prototype) |
-| peak | g | TBD |
-| crest_factor | ไม่มีหน่วย | peak / rms |
-| kurtosis | ไม่มีหน่วย | TBD (excess หรือ Pearson ต้องระบุ) |
-| dominant_frequency | Hz | TBD |
-| band_energy | TBD | TBD: จำนวนและขอบเขตของ band |
+| rms | g | sqrt(mean(x²)) หลังตัด DC |
+| peak | g | max(abs(x)) หลังตัด DC |
+| crest_factor | ไม่มีหน่วย | peak ÷ rms (rms = 0 → TBD นิยามกรณีขอบ) |
+| kurtosis | ไม่มีหน่วย | TBD: Pearson (ปกติ = 3) หรือ excess (ปกติ = 0) |
+| dominant_frequency | Hz | ความถี่ของ bin ที่มีขนาดสูงสุด ไม่รวม bin DC |
+| band_energy_<k> | TBD | ผลรวม \|X\|² ใน band k; จำนวนและขอบเขต band = TBD |
 
-## ลำดับ feature (feature_order)
-TBD — ต้องตรงกับ `feature_order[]` ใน manifest.json ของโมเดล (ml/manifest.schema.json)
-ตัวอย่างรูปแบบชื่อ: `<axis>_<feature>` เช่น `x_rms` (ยังไม่ยืนยัน)
+ข้อจำกัด: MPU6050 bandwidth ราว 260 Hz (ตรวจกับดาต้าชีต) band และความถี่เด่นเหนือช่วงนี้ไม่น่าเชื่อถือ ห้ามชดเชยเกินจริง
 
-## ข้อจำกัด
-MPU6050 bandwidth ราว 260 Hz: ความถี่เด่นและ band energy เหนือช่วงนี้ไม่น่าเชื่อถือ
+## ลำดับ feature (`feature_order`)
+ชื่อรูปแบบ `<axis>_<feature>` เรียงแกนก่อน (x, y, z) แล้วเรียง feature ตามตารางข้างบน:
+`x_rms, x_peak, x_crest_factor, x_kurtosis, x_dominant_frequency, x_band_energy_0 … , y_rms, …, z_…`
+- จำนวนทั้งหมด = 3 × (5 + จำนวน band) — **TBD จนกว่าจะกำหนด band**
+- ต้องตรงกับ `feature_order[]` ใน manifest.json (ml/manifest.schema.json) และคอลัมน์/คีย์ใน `feature_windows.features_json`
+- เปลี่ยนลำดับหรือชื่อ = เปลี่ยนสัญญา ต้องถามผู้ใช้และ bump version โมเดล
+
+## ที่หน้าจอใช้
+Overview แสดง 4 ค่า: RMS, ความถี่เด่น, Crest factor, Kurtosis — **TBD** ว่าแสดงรวมแกนอย่างไร (เช่น สูงสุดของสามแกน หรือเลือกแกน)

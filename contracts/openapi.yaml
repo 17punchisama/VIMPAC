@@ -116,6 +116,16 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Machine'}
+  /machines/summary:
+    get:
+      tags: [machines]
+      summary: Counts per state for the home summary bar (normal / watch / anomaly / no_data)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MachineSummary'}
   /machines/{machineId}:
     parameters:
       - {$ref: '#/components/parameters/MachineId'}
@@ -152,6 +162,18 @@ paths:
       responses:
         '200': {description: Activated}
         '409': {$ref: '#/components/responses/Error'}
+  /machines/{machineId}/overview:
+    get:
+      tags: [machines]
+      summary: Overview screen data (state, score vs threshold, 4 stats, latest signal, latest events, device info)
+      parameters:
+        - {$ref: '#/components/parameters/MachineId'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MachineOverview'}
   /device:
     get:
       tags: [device]
@@ -242,7 +264,13 @@ paths:
       - {$ref: '#/components/parameters/MachineId'}
     get:
       tags: [anomaly]
-      summary: List events
+      summary: List events (filters for the History screen)
+      parameters:
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: false_alarm, in: query, schema: {type: boolean}}
+        - {name: has_raw, in: query, schema: {type: boolean}}
+        - {name: limit, in: query, schema: {type: integer}}
       responses:
         '200':
           description: OK
@@ -251,6 +279,33 @@ paths:
               schema:
                 type: array
                 items: {$ref: '#/components/schemas/Event'}
+  /machines/{machineId}/anomaly/events/{eventId}:
+    parameters:
+      - {$ref: '#/components/parameters/MachineId'}
+      - {name: eventId, in: path, required: true, schema: {type: integer}}
+    get:
+      tags: [anomaly]
+      summary: Event detail
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Event'}
+  /machines/{machineId}/anomaly/events/{eventId}/raw:
+    parameters:
+      - {$ref: '#/components/parameters/MachineId'}
+      - {name: eventId, in: path, required: true, schema: {type: integer}}
+    get:
+      tags: [anomaly]
+      summary: Download raw capture of an event as CSV (columns TBD, see raw_captures in db-schema.sql)
+      responses:
+        '200':
+          description: CSV
+          content:
+            text/csv:
+              schema: {type: string}
+        '404': {$ref: '#/components/responses/Error'}
   /machines/{machineId}/anomaly/events/{eventId}/mark-false-alarm:
     parameters:
       - {$ref: '#/components/parameters/MachineId'}
@@ -266,9 +321,10 @@ paths:
       - {$ref: '#/components/parameters/MachineId'}
     post:
       tags: [baseline]
-      summary: Start baseline capture (audited)
+      summary: Start baseline capture (audited). Machine must be active.
       responses:
         '202': {description: Started}
+        '409': {$ref: '#/components/responses/Error'}
   /machines/{machineId}/baseline/stop:
     parameters:
       - {$ref: '#/components/parameters/MachineId'}
@@ -318,6 +374,27 @@ paths:
             schema: {$ref: '#/components/schemas/DetectorSettings'}
       responses:
         '200': {description: Updated}
+  /live:
+    get:
+      tags: [sensors]
+      summary: |
+        WebSocket upgrade for the Live screen (waveform + spectrum of the active machine).
+        Requires session cookie (checked at upgrade). Server pushes LiveFrame messages as JSON.
+        Pause/resume is client-side. Rate and frame size TBD.
+      responses:
+        '101': {description: Switching Protocols}
+        '401': {$ref: '#/components/responses/Error'}
+  /models/active:
+    get:
+      tags: [detector]
+      summary: Active ML model info for the Baseline screen (model name and version). 404 if none loaded.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ModelInfo'}
+        '404': {$ref: '#/components/responses/Error'}
   /network/status:
     get:
       tags: [network]
@@ -328,6 +405,31 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkStatus'}
+  /network/wifi/scan:
+    get:
+      tags: [network]
+      summary: "STRETCH GOAL (stage 3). Scan Wi-Fi via host service. MVP returns 501."
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/WifiNetwork'}
+        '501': {$ref: '#/components/responses/Error'}
+  /network/wifi/connect:
+    post:
+      tags: [network]
+      summary: "STRETCH GOAL (stage 3). Connect via host service (fixed command set, no free shell). Audited. MVP returns 501."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WifiConnectRequest'}
+      responses:
+        '202': {description: Accepted}
+        '501': {$ref: '#/components/responses/Error'}
   /health:
     get:
       tags: [health]
@@ -398,6 +500,60 @@ components:
         active: {type: boolean, description: "sensor currently mounted on this machine"}
         last_update: {type: [string, 'null'], format: date-time}
         has_baseline: {type: boolean}
+    MachineSummary:
+      type: object
+      properties:
+        normal: {type: integer}
+        watch: {type: integer}
+        anomaly: {type: integer}
+        no_data: {type: integer}
+        total: {type: integer}
+    MachineOverview:
+      type: object
+      properties:
+        machine: {$ref: '#/components/schemas/Machine'}
+        score: {$ref: '#/components/schemas/AnomalyScore'}
+        stats:
+          type: object
+          description: "latest window; axis-combined or per-axis TBD (see features.md)"
+          properties:
+            rms: {type: number}
+            dominant_frequency_hz: {type: number}
+            crest_factor: {type: number}
+            kurtosis: {type: number}
+        latest_signal: {$ref: '#/components/schemas/LatestSignal'}
+        latest_events:
+          type: array
+          items: {$ref: '#/components/schemas/Event'}
+        device: {$ref: '#/components/schemas/DeviceInfo'}
+    LiveFrame:
+      type: object
+      description: WebSocket message. Shape TBD with sensor-signal.
+      properties:
+        machine_id: {type: integer}
+        seq: {type: integer, description: window sequence number}
+        sample_rate_hz: {type: number}
+        time_synced: {type: boolean}
+        waveform: {type: object, description: "x/y/z arrays (time domain)"}
+        spectrum: {type: object, description: "x/y/z magnitude arrays; frequency axis 0..sample_rate/2 (scaling TBD)"}
+    ModelInfo:
+      type: object
+      properties:
+        model_name: {type: string}
+        version: {type: string}
+        checksum_ok: {type: boolean}
+    WifiNetwork:
+      type: object
+      properties:
+        ssid: {type: string}
+        signal_percent: {type: integer}
+        security: {type: string, description: "TBD: WPA2-Personal/Enterprise/open"}
+    WifiConnectRequest:
+      type: object
+      required: [ssid]
+      properties:
+        ssid: {type: string}
+        password: {type: string, writeOnly: true, description: "never logged, never returned"}
     DeviceInfo:
       type: object
       properties:
@@ -415,6 +571,7 @@ components:
         remote_ok: {type: boolean}
     SensorConfig:
       type: object
+      description: "UI must warn: these values set the max detectable frequency; MPU6050 bandwidth is limited (about 260 Hz, check datasheet)."
       properties:
         sample_rate_hz: {type: number, description: "TBD - allowed values confirmed on Pi"}
         range_g: {type: integer, enum: [2, 4, 8, 16]}
@@ -447,11 +604,14 @@ components:
         peak_score: {type: number}
         false_alarm: {type: boolean}
         has_raw: {type: boolean}
+        detector: {type: string, enum: [statistical, ml]}
+        sensitivity: {type: string, enum: [low, medium, high]}
     BaselineStatus:
       type: object
       properties:
         state: {type: string, enum: [idle, collecting, ready]}
         windows_collected: {type: integer}
+        window_count: {type: [integer, 'null'], description: windows in the finished baseline}
         created_at: {type: [string, 'null'], format: date-time}
     DetectorSettings:
       type: object
@@ -459,6 +619,7 @@ components:
         detector: {type: string, enum: [statistical, ml]}
         sensitivity: {type: string, enum: [low, medium, high]}
         consecutive_windows: {type: integer, description: "TBD default"}
+        model_name: {type: [string, 'null']}
         model_version: {type: [string, 'null']}
     NetworkStatus:
       type: object

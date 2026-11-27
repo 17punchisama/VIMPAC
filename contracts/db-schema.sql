@@ -1,4 +1,5 @@
 -- VIMPAC SQLite schema (STUB). Owner: backend-api. See docs/architecture/mvp.md section 6.
+-- Machine state (normal/watch/anomaly/no_data) is derived from recent scores + sensor activity, not stored.
 -- Time model: Pi has no RTC. Sample time = sequence / sample rate. Rows carry time_synced.
 
 PRAGMA journal_mode = WAL;
@@ -15,6 +16,15 @@ CREATE TABLE IF NOT EXISTS users (
     created_at    TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS sessions (
+    id_hash    TEXT PRIMARY KEY,                  -- hash of session id, never the raw id
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL                      -- short-lived
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+-- IP-based login rate limiting: in-memory in the API (TBD); per-user lockout uses users.failed_logins/locked_until.
+
 CREATE TABLE IF NOT EXISTS machines (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     name        TEXT NOT NULL UNIQUE,
@@ -29,8 +39,10 @@ CREATE TABLE IF NOT EXISTS baselines (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     machine_id   INTEGER NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
     detector     TEXT NOT NULL CHECK (detector IN ('statistical','ml')),
-    window_count INTEGER NOT NULL,
-    params_json  TEXT NOT NULL,               -- mean/std, percentile thresholds
+    window_count INTEGER,                     -- NULL until ready
+    state        TEXT NOT NULL DEFAULT 'collecting' CHECK (state IN ('collecting','ready','cancelled')),
+    windows_collected INTEGER NOT NULL DEFAULT 0,
+    params_json  TEXT,                        -- mean/std, percentile thresholds; NULL until ready
     created_at   TEXT NOT NULL,
     time_synced  INTEGER NOT NULL DEFAULT 0,
     active       INTEGER NOT NULL DEFAULT 0
@@ -46,7 +58,9 @@ CREATE TABLE IF NOT EXISTS feature_windows (
     sample_rate  REAL NOT NULL,
     range_g      INTEGER NOT NULL,
     features_json TEXT NOT NULL,              -- keys per contracts/features.md
-    dropped_samples INTEGER NOT NULL DEFAULT 0
+    dropped_samples INTEGER NOT NULL DEFAULT 0,
+    complete     INTEGER NOT NULL DEFAULT 1,  -- 0 = incomplete (overflow/dropped); never fed to a model
+    UNIQUE (machine_id, window_index)
 );
 CREATE INDEX IF NOT EXISTS idx_feature_windows_time ON feature_windows(machine_id, wall_time);
 CREATE INDEX IF NOT EXISTS idx_feature_windows_index ON feature_windows(window_index);
@@ -69,6 +83,8 @@ CREATE TABLE IF NOT EXISTS events (
     time_synced INTEGER NOT NULL DEFAULT 0,
     peak_score  REAL,
     kind        TEXT NOT NULL DEFAULT 'anomaly',  -- anomaly | error
+    detector    TEXT,
+    sensitivity TEXT,
     false_alarm INTEGER NOT NULL DEFAULT 0,       -- user ground truth
     detail      TEXT
 );
@@ -80,11 +96,12 @@ CREATE TABLE IF NOT EXISTS raw_captures (
     sample_rate REAL NOT NULL,
     range_g     INTEGER NOT NULL,
     n_samples   INTEGER NOT NULL,
-    data        BLOB NOT NULL,                    -- format TBD; size/count capped by retention
+    data        BLOB NOT NULL,                    -- format TBD (e.g. interleaved x,y,z); size/count capped by retention
     created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_raw_captures_event ON raw_captures(event_id);
 
+-- settings keys (TBD finalize): sensor.sample_rate_hz, sensor.range_g, retention.*  (detector/sensitivity live on machines)
 CREATE TABLE IF NOT EXISTS settings (
     key        TEXT PRIMARY KEY,
     value_json TEXT NOT NULL,
