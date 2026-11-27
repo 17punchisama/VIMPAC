@@ -15,8 +15,19 @@ CREATE TABLE IF NOT EXISTS users (
     created_at    TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS machines (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL UNIQUE,
+    active      INTEGER NOT NULL DEFAULT 0,       -- sensor currently mounted here; at most one row = 1
+    detector    TEXT NOT NULL DEFAULT 'statistical' CHECK (detector IN ('statistical','ml')),
+    sensitivity TEXT NOT NULL DEFAULT 'medium' CHECK (sensitivity IN ('low','medium','high')),
+    created_at  TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_machines_one_active ON machines(active) WHERE active = 1;
+
 CREATE TABLE IF NOT EXISTS baselines (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    machine_id   INTEGER NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
     detector     TEXT NOT NULL CHECK (detector IN ('statistical','ml')),
     window_count INTEGER NOT NULL,
     params_json  TEXT NOT NULL,               -- mean/std, percentile thresholds
@@ -27,6 +38,7 @@ CREATE TABLE IF NOT EXISTS baselines (
 
 CREATE TABLE IF NOT EXISTS feature_windows (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    machine_id   INTEGER NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
     window_index INTEGER NOT NULL,            -- sequence-based
     t_start      REAL NOT NULL,               -- seconds from sequence/sample_rate
     wall_time    TEXT,                        -- best-effort wall clock
@@ -36,7 +48,7 @@ CREATE TABLE IF NOT EXISTS feature_windows (
     features_json TEXT NOT NULL,              -- keys per contracts/features.md
     dropped_samples INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX IF NOT EXISTS idx_feature_windows_time ON feature_windows(wall_time);
+CREATE INDEX IF NOT EXISTS idx_feature_windows_time ON feature_windows(machine_id, wall_time);
 CREATE INDEX IF NOT EXISTS idx_feature_windows_index ON feature_windows(window_index);
 
 CREATE TABLE IF NOT EXISTS anomaly_scores (
@@ -51,6 +63,7 @@ CREATE INDEX IF NOT EXISTS idx_anomaly_scores_window ON anomaly_scores(window_id
 
 CREATE TABLE IF NOT EXISTS events (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    machine_id  INTEGER NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
     started_at  TEXT NOT NULL,
     ended_at    TEXT,
     time_synced INTEGER NOT NULL DEFAULT 0,
@@ -59,7 +72,7 @@ CREATE TABLE IF NOT EXISTS events (
     false_alarm INTEGER NOT NULL DEFAULT 0,       -- user ground truth
     detail      TEXT
 );
-CREATE INDEX IF NOT EXISTS idx_events_started ON events(started_at);
+CREATE INDEX IF NOT EXISTS idx_events_started ON events(machine_id, started_at);
 
 CREATE TABLE IF NOT EXISTS raw_captures (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,

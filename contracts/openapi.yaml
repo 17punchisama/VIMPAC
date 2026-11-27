@@ -6,8 +6,8 @@ info:
     STUB. API ของ Pi หนึ่งตัวต่อเครื่องจักรหนึ่งเครื่อง (ดู docs/architecture/mvp.md)
     ทุก endpoint ยกเว้น /health และ /auth/login ต้องผ่าน session authentication
     ทุก endpoint ต้องมี rate limit; คำสั่งที่มีผลต่อเครื่องต้องเขียน audit_log
-    หมายเหตุ: ไม่มี endpoint รวมหลายอุปกรณ์ (home) เพราะชั้นรวมข้อมูลยังไม่ตัดสินใจ
-    (docs/design/wireframe.md) — ดู docs/decisions/0001-mvp-scope.md
+    Pi 1 ตัวมีเซ็นเซอร์ 1 ตัว ย้ายไปติดทีละเครื่องจักร; หน้ารวม = รายการ /machines ของ Pi ตัวนี้
+    ข้อมูลต่อเครื่องจักรอยู่ใต้ /machines/{machineId}/... — ดู docs/decisions/0002-machines-per-device.md
 servers:
   - url: /api/v1
 security:
@@ -15,6 +15,7 @@ security:
 tags:
   - {name: auth}
   - {name: users}
+  - {name: machines}
   - {name: device}
   - {name: sensors}
   - {name: features}
@@ -89,6 +90,68 @@ paths:
         - {name: userId, in: path, required: true, schema: {type: integer}}
       responses:
         '204': {description: Deleted}
+  /machines:
+    get:
+      tags: [machines]
+      summary: List machines monitored by this device (sorted by attention order)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Machine'}
+    post:
+      tags: [machines]
+      summary: Add a machine (audited). Name only; no domain or pairing code.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateMachineRequest'}
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Machine'}
+  /machines/{machineId}:
+    parameters:
+      - {$ref: '#/components/parameters/MachineId'}
+    get:
+      tags: [machines]
+      summary: Machine detail
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Machine'}
+    patch:
+      tags: [machines]
+      summary: Rename machine (audited)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateMachineRequest'}
+      responses:
+        '200': {description: Updated}
+    delete:
+      tags: [machines]
+      summary: Delete machine and its data (audited)
+      responses:
+        '204': {description: Deleted}
+  /machines/{machineId}/activate:
+    post:
+      tags: [machines]
+      summary: Declare the sensor is now mounted on this machine (audited). Data is attributed to it.
+      parameters:
+        - {$ref: '#/components/parameters/MachineId'}
+      responses:
+        '200': {description: Activated}
+        '409': {$ref: '#/components/responses/Error'}
   /device:
     get:
       tags: [device]
@@ -139,7 +202,9 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/LatestSignal'}
-  /features/history:
+  /machines/{machineId}/features/history:
+    parameters:
+      - {$ref: '#/components/parameters/MachineId'}
     get:
       tags: [features]
       summary: Feature windows over time
@@ -155,7 +220,9 @@ paths:
               schema:
                 type: array
                 items: {$ref: '#/components/schemas/FeatureWindow'}
-  /anomaly/scores:
+  /machines/{machineId}/anomaly/scores:
+    parameters:
+      - {$ref: '#/components/parameters/MachineId'}
     get:
       tags: [anomaly]
       summary: Anomaly scores over time
@@ -170,7 +237,9 @@ paths:
               schema:
                 type: array
                 items: {$ref: '#/components/schemas/AnomalyScore'}
-  /anomaly/events:
+  /machines/{machineId}/anomaly/events:
+    parameters:
+      - {$ref: '#/components/parameters/MachineId'}
     get:
       tags: [anomaly]
       summary: List events
@@ -182,7 +251,9 @@ paths:
               schema:
                 type: array
                 items: {$ref: '#/components/schemas/Event'}
-  /anomaly/events/{eventId}/mark-false-alarm:
+  /machines/{machineId}/anomaly/events/{eventId}/mark-false-alarm:
+    parameters:
+      - {$ref: '#/components/parameters/MachineId'}
     post:
       tags: [anomaly]
       summary: Mark event as false alarm (ground truth, audited)
@@ -190,13 +261,17 @@ paths:
         - {name: eventId, in: path, required: true, schema: {type: integer}}
       responses:
         '204': {description: Marked}
-  /baseline/start:
+  /machines/{machineId}/baseline/start:
+    parameters:
+      - {$ref: '#/components/parameters/MachineId'}
     post:
       tags: [baseline]
       summary: Start baseline capture (audited)
       responses:
         '202': {description: Started}
-  /baseline/stop:
+  /machines/{machineId}/baseline/stop:
+    parameters:
+      - {$ref: '#/components/parameters/MachineId'}
     post:
       tags: [baseline]
       summary: Stop and build baseline, or cancel (audited)
@@ -209,7 +284,9 @@ paths:
                 cancel: {type: boolean}
       responses:
         '200': {description: Stopped}
-  /baseline/status:
+  /machines/{machineId}/baseline/status:
+    parameters:
+      - {$ref: '#/components/parameters/MachineId'}
     get:
       tags: [baseline]
       summary: Baseline status (idle, collecting, ready)
@@ -219,7 +296,9 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/BaselineStatus'}
-  /detector/settings:
+  /machines/{machineId}/detector/settings:
+    parameters:
+      - {$ref: '#/components/parameters/MachineId'}
     get:
       tags: [detector]
       summary: Get detector settings
@@ -264,6 +343,12 @@ paths:
                 properties:
                   status: {type: string}
 components:
+  parameters:
+    MachineId:
+      name: machineId
+      in: path
+      required: true
+      schema: {type: integer}
   securitySchemes:
     sessionCookie:
       type: apiKey
@@ -299,6 +384,20 @@ components:
         id: {type: integer}
         username: {type: string}
         created_at: {type: string, format: date-time}
+    CreateMachineRequest:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+    Machine:
+      type: object
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        state: {type: string, enum: [normal, watch, anomaly, no_data], description: "no_data = sensor not mounted / no recent data"}
+        active: {type: boolean, description: "sensor currently mounted on this machine"}
+        last_update: {type: [string, 'null'], format: date-time}
+        has_baseline: {type: boolean}
     DeviceInfo:
       type: object
       properties:
@@ -308,7 +407,8 @@ components:
     DeviceStatus:
       type: object
       properties:
-        state: {type: string, enum: [normal, watch, anomaly, offline]}
+        active_machine_id: {type: [integer, 'null'], description: machine the sensor is currently attributed to}
+        state: {type: string, enum: [normal, watch, anomaly, offline], description: "state of the active machine; offline = device unreachable"}
         last_update: {type: string, format: date-time}
         time_synced: {type: boolean, description: "false => timestamps flagged as unsynced"}
         sensor_ok: {type: boolean}
