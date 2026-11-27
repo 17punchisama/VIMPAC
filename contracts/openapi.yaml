@@ -1,0 +1,368 @@
+openapi: 3.1.0
+info:
+  title: VIMPAC Device API
+  version: 0.0.1-stub
+  description: |
+    STUB. API ของ Pi หนึ่งตัวต่อเครื่องจักรหนึ่งเครื่อง (ดู docs/architecture/mvp.md)
+    ทุก endpoint ยกเว้น /health และ /auth/login ต้องผ่าน session authentication
+    ทุก endpoint ต้องมี rate limit; คำสั่งที่มีผลต่อเครื่องต้องเขียน audit_log
+    หมายเหตุ: ไม่มี endpoint รวมหลายอุปกรณ์ (home) เพราะชั้นรวมข้อมูลยังไม่ตัดสินใจ
+    (docs/design/wireframe.md) — ดู docs/decisions/0001-mvp-scope.md
+servers:
+  - url: /api/v1
+security:
+  - sessionCookie: []
+tags:
+  - {name: auth}
+  - {name: users}
+  - {name: device}
+  - {name: sensors}
+  - {name: features}
+  - {name: anomaly}
+  - {name: baseline}
+  - {name: detector}
+  - {name: network}
+  - {name: health}
+paths:
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Login (rate limited, lockout on repeated failures)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LoginRequest'}
+      responses:
+        '200': {description: Session cookie set}
+        '401': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: Logout
+      responses:
+        '204': {description: Session ended}
+  /auth/me:
+    get:
+      tags: [auth]
+      summary: Current user
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+        '401': {$ref: '#/components/responses/Error'}
+  /users:
+    get:
+      tags: [users]
+      summary: List users
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/User'}
+    post:
+      tags: [users]
+      summary: Create user (audited)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateUserRequest'}
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+  /users/{userId}:
+    delete:
+      tags: [users]
+      summary: Delete user (audited)
+      parameters:
+        - {name: userId, in: path, required: true, schema: {type: integer}}
+      responses:
+        '204': {description: Deleted}
+  /device:
+    get:
+      tags: [device]
+      summary: Device info (device_id, domain, sensor model)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeviceInfo'}
+  /device/status:
+    get:
+      tags: [device]
+      summary: Device status (state, last update, time sync flag)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeviceStatus'}
+  /sensors/config:
+    get:
+      tags: [sensors]
+      summary: Get sensor config
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SensorConfig'}
+    put:
+      tags: [sensors]
+      summary: Update sensor config (audited)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SensorConfig'}
+      responses:
+        '200': {description: Updated}
+  /sensors/latest:
+    get:
+      tags: [sensors]
+      summary: Latest waveform and spectrum for live view (WebSocket stream TBD)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LatestSignal'}
+  /features/history:
+    get:
+      tags: [features]
+      summary: Feature windows over time
+      parameters:
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: limit, in: query, schema: {type: integer}}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/FeatureWindow'}
+  /anomaly/scores:
+    get:
+      tags: [anomaly]
+      summary: Anomaly scores over time
+      parameters:
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/AnomalyScore'}
+  /anomaly/events:
+    get:
+      tags: [anomaly]
+      summary: List events
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Event'}
+  /anomaly/events/{eventId}/mark-false-alarm:
+    post:
+      tags: [anomaly]
+      summary: Mark event as false alarm (ground truth, audited)
+      parameters:
+        - {name: eventId, in: path, required: true, schema: {type: integer}}
+      responses:
+        '204': {description: Marked}
+  /baseline/start:
+    post:
+      tags: [baseline]
+      summary: Start baseline capture (audited)
+      responses:
+        '202': {description: Started}
+  /baseline/stop:
+    post:
+      tags: [baseline]
+      summary: Stop and build baseline, or cancel (audited)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cancel: {type: boolean}
+      responses:
+        '200': {description: Stopped}
+  /baseline/status:
+    get:
+      tags: [baseline]
+      summary: Baseline status (idle, collecting, ready)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BaselineStatus'}
+  /detector/settings:
+    get:
+      tags: [detector]
+      summary: Get detector settings
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DetectorSettings'}
+    put:
+      tags: [detector]
+      summary: Update detector settings (audited)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DetectorSettings'}
+      responses:
+        '200': {description: Updated}
+  /network/status:
+    get:
+      tags: [network]
+      summary: Wi-Fi and remote (tunnel) status. Never returns Wi-Fi password or tokens.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkStatus'}
+  /health:
+    get:
+      tags: [health]
+      summary: Liveness check for container healthcheck
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string}
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: vimpac_session
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+  schemas:
+    Error:
+      type: object
+      properties:
+        code: {type: string}
+        message: {type: string}
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: {type: string}
+        password: {type: string, writeOnly: true}
+    CreateUserRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: {type: string}
+        password: {type: string, writeOnly: true}
+    User:
+      type: object
+      properties:
+        id: {type: integer}
+        username: {type: string}
+        created_at: {type: string, format: date-time}
+    DeviceInfo:
+      type: object
+      properties:
+        device_id: {type: string}
+        domain: {type: string, description: "<name>.vimpac.site"}
+        sensor_model: {type: string, description: TBD - confirm on Pi}
+    DeviceStatus:
+      type: object
+      properties:
+        state: {type: string, enum: [normal, watch, anomaly, offline]}
+        last_update: {type: string, format: date-time}
+        time_synced: {type: boolean, description: "false => timestamps flagged as unsynced"}
+        sensor_ok: {type: boolean}
+        remote_ok: {type: boolean}
+    SensorConfig:
+      type: object
+      properties:
+        sample_rate_hz: {type: number, description: "TBD - allowed values confirmed on Pi"}
+        range_g: {type: integer, enum: [2, 4, 8, 16]}
+    LatestSignal:
+      type: object
+      properties:
+        sample_rate_hz: {type: number}
+        axes: {type: object, description: "TBD: x/y/z waveform + spectrum arrays"}
+    FeatureWindow:
+      type: object
+      properties:
+        window_index: {type: integer}
+        time: {type: string, format: date-time}
+        time_synced: {type: boolean}
+        features: {type: object, description: "keys per contracts/features.md (TBD)"}
+    AnomalyScore:
+      type: object
+      properties:
+        window_index: {type: integer}
+        time: {type: string, format: date-time}
+        detector: {type: string, enum: [statistical, ml]}
+        score: {type: number}
+        threshold: {type: number}
+    Event:
+      type: object
+      properties:
+        id: {type: integer}
+        started_at: {type: string, format: date-time}
+        ended_at: {type: [string, 'null'], format: date-time}
+        peak_score: {type: number}
+        false_alarm: {type: boolean}
+        has_raw: {type: boolean}
+    BaselineStatus:
+      type: object
+      properties:
+        state: {type: string, enum: [idle, collecting, ready]}
+        windows_collected: {type: integer}
+        created_at: {type: [string, 'null'], format: date-time}
+    DetectorSettings:
+      type: object
+      properties:
+        detector: {type: string, enum: [statistical, ml]}
+        sensitivity: {type: string, enum: [low, medium, high]}
+        consecutive_windows: {type: integer, description: "TBD default"}
+        model_version: {type: [string, 'null']}
+    NetworkStatus:
+      type: object
+      properties:
+        wifi_connected: {type: boolean}
+        ssid: {type: [string, 'null']}
+        remote_connected: {type: boolean}

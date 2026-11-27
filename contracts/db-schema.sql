@@ -1,0 +1,90 @@
+-- VIMPAC SQLite schema (STUB). Owner: backend-api. See docs/architecture/mvp.md section 6.
+-- Time model: Pi has no RTC. Sample time = sequence / sample rate. Rows carry time_synced.
+
+PRAGMA journal_mode = WAL;
+PRAGMA busy_timeout = 5000;      -- TBD: tune on Pi
+PRAGMA foreign_keys = ON;
+PRAGMA synchronous = NORMAL;     -- reduce SD card writes; TBD: confirm durability trade-off
+
+CREATE TABLE IF NOT EXISTS users (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    username      TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,              -- argon2/bcrypt; never plaintext
+    failed_logins INTEGER NOT NULL DEFAULT 0,
+    locked_until  TEXT,
+    created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS baselines (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    detector     TEXT NOT NULL CHECK (detector IN ('statistical','ml')),
+    window_count INTEGER NOT NULL,
+    params_json  TEXT NOT NULL,               -- mean/std, percentile thresholds
+    created_at   TEXT NOT NULL,
+    time_synced  INTEGER NOT NULL DEFAULT 0,
+    active       INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS feature_windows (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    window_index INTEGER NOT NULL,            -- sequence-based
+    t_start      REAL NOT NULL,               -- seconds from sequence/sample_rate
+    wall_time    TEXT,                        -- best-effort wall clock
+    time_synced  INTEGER NOT NULL DEFAULT 0,
+    sample_rate  REAL NOT NULL,
+    range_g      INTEGER NOT NULL,
+    features_json TEXT NOT NULL,              -- keys per contracts/features.md
+    dropped_samples INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_feature_windows_time ON feature_windows(wall_time);
+CREATE INDEX IF NOT EXISTS idx_feature_windows_index ON feature_windows(window_index);
+
+CREATE TABLE IF NOT EXISTS anomaly_scores (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    window_id    INTEGER NOT NULL REFERENCES feature_windows(id) ON DELETE CASCADE,
+    baseline_id  INTEGER REFERENCES baselines(id),
+    detector     TEXT NOT NULL CHECK (detector IN ('statistical','ml')),
+    score        REAL NOT NULL,
+    threshold    REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_anomaly_scores_window ON anomaly_scores(window_id);
+
+CREATE TABLE IF NOT EXISTS events (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at  TEXT NOT NULL,
+    ended_at    TEXT,
+    time_synced INTEGER NOT NULL DEFAULT 0,
+    peak_score  REAL,
+    kind        TEXT NOT NULL DEFAULT 'anomaly',  -- anomaly | error
+    false_alarm INTEGER NOT NULL DEFAULT 0,       -- user ground truth
+    detail      TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_events_started ON events(started_at);
+
+CREATE TABLE IF NOT EXISTS raw_captures (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id    INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    sample_rate REAL NOT NULL,
+    range_g     INTEGER NOT NULL,
+    n_samples   INTEGER NOT NULL,
+    data        BLOB NOT NULL,                    -- format TBD; size/count capped by retention
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_raw_captures_event ON raw_captures(event_id);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key        TEXT PRIMARY KEY,
+    value_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    at         TEXT NOT NULL,
+    time_synced INTEGER NOT NULL DEFAULT 0,
+    user_id    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    action     TEXT NOT NULL,                     -- e.g. baseline.start, settings.update
+    target     TEXT,
+    detail     TEXT                               -- must never contain passwords or tokens
+);
+CREATE INDEX IF NOT EXISTS idx_audit_log_at ON audit_log(at);

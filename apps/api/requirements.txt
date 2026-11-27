@@ -1,0 +1,3 @@
+# VIMPAC API dependencies.
+# Intentionally empty: adding any dependency requires user approval (see CLAUDE.md).
+# Owner: backend-api.

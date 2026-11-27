@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vimpac/ml/manifest.schema.json",
+  "title": "VIMPAC model manifest (STUB)",
+  "description": "manifest.json ships next to model.onnx. Loader must verify checksum_sha256 and feature_order. See docs/architecture/mvp.md section 5.",
+  "type": "object",
+  "required": [
+    "model_name", "version", "format", "input", "output",
+    "feature_order", "normalization", "default_thresholds",
+    "checksum_sha256", "runtime"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "model_name": {"type": "string", "minLength": 1},
+    "version": {"type": "string", "description": "semver"},
+    "format": {"type": "string", "enum": ["onnx"]},
+    "input": {
+      "type": "object",
+      "required": ["name", "shape", "dtype"],
+      "properties": {
+        "name": {"type": "string"},
+        "shape": {"type": "array", "items": {"type": ["integer", "null"]}},
+        "dtype": {"type": "string", "enum": ["float32", "float64"]}
+      }
+    },
+    "output": {
+      "type": "object",
+      "description": "TBD: finalize once model type (Isolation Forest vs autoencoder) is chosen",
+      "properties": {
+        "name": {"type": "string"},
+        "shape": {"type": "array", "items": {"type": ["integer", "null"]}},
+        "dtype": {"type": "string"}
+      }
+    },
+    "feature_order": {
+      "type": "array",
+      "items": {"type": "string"},
+      "minItems": 1,
+      "description": "Must match contracts/features.md order exactly"
+    },
+    "normalization": {
+      "type": "object",
+      "required": ["mean", "std"],
+      "properties": {
+        "mean": {"type": "array", "items": {"type": "number"}},
+        "std": {"type": "array", "items": {"type": "number"}}
+      }
+    },
+    "default_thresholds": {
+      "type": "object",
+      "description": "Per sensitivity level; derived from baseline score percentiles",
+      "properties": {
+        "low": {"type": "number"},
+        "medium": {"type": "number"},
+        "high": {"type": "number"}
+      }
+    },
+    "checksum_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "runtime": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string", "enum": ["onnxruntime"]},
+        "min_version": {"type": "string"}
+      }
+    }
+  }
+}

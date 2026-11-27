@@ -1,0 +1,38 @@
+# VIMPAC compose stub (one Pi per machine). See docs/architecture/mvp.md section 2.
+# Forbidden: privileged, docker socket mount, mounting "/".
+services:
+  app:
+    build:
+      context: ../apps/api
+    env_file: ../.env
+    expose:
+      - "8000"            # internal only; reached by cloudflared and (TBD) host mDNS proxy
+    volumes:
+      - vimpac_data:/data
+    devices:
+      # TBD: must be confirmed on the real Pi (`ls /dev/i2c-1`, `i2cdetect -y 1`).
+      # See docs/hardware-checklist.md
+      - /dev/i2c-1:/dev/i2c-1
+    healthcheck:
+      # TBD: assumes Python in image and GET /api/v1/health (see contracts/openapi.yaml)
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest   # TBD: pin a version/digest before release
+    command: tunnel --no-autoupdate run
+    environment:
+      # Per-device tunnel token only (from .env). Never a Cloudflare API token.
+      - TUNNEL_TOKEN=${CLOUDFLARED_TUNNEL_TOKEN}
+    # Origin is http://app:8000 ONLY. For a token-run (remotely managed) tunnel the
+    # ingress rule is set at provisioning time by tools/provision-device.py, not here.
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  vimpac_data:
