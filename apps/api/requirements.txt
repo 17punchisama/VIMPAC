@@ -1,3 +1,5 @@
-# VIMPAC API dependencies.
-# Intentionally empty: adding any dependency requires user approval (see CLAUDE.md).
-# Owner: backend-api.
+# VIMPAC API dependencies. Owner: backend-api.
+# Only packages named in docs/architecture/mvp.md. Anything else needs user approval: see docs/requests.md.
+fastapi>=0.110,<1
+uvicorn>=0.25,<1
+pydantic>=2.5,<3
