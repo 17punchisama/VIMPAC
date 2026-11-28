@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import { ApiError } from '../api/client';
 import { useAuth } from '../auth';
 import { Banners } from '../components/Banners';
 import { MockSwitcher } from '../components/MockSwitcher';
 import { useApiBundle, useConnection } from '../context';
+import { loginErrorMessage } from '../lib/errors';
 
 export function Login() {
   const { login } = useAuth();
@@ -21,13 +21,7 @@ export function Login() {
     try {
       await login(username, password);
     } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? err.kind === 'network'
-            ? 'ติดต่ออุปกรณ์ไม่ได้ ตรวจสอบการเชื่อมต่อแล้วลองใหม่'
-            : err.message
-          : 'เข้าสู่ระบบไม่สำเร็จ',
-      );
+      setError(loginErrorMessage(err));
     } finally {
       setBusy(false);
     }

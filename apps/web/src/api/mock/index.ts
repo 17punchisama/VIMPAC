@@ -40,6 +40,8 @@ export interface MockHandle {
   live: LiveSource;
   setScenario(s: Scenario): void;
   getScenario(): Scenario;
+  /** Simulate the per-IP rate limit (429 + Retry-After) on login; null turns it off. */
+  setRateLimit(retryAfterSec: number | null): void;
   demo: { username: string; password: string };
 }
 
@@ -55,6 +57,7 @@ export function createMockApi(opts: MockOptions = {}): MockHandle {
   let scenario: Scenario = opts.scenario ?? 'normal';
   let loggedIn = false;
   let loginFailures = 0;
+  let rateLimitRetryAfter: number | null = null;
   let activeId: number | null = scenario === 'no_data' ? null : 1;
   let sensor: SensorConfig = { sample_rate_hz: 500, range_g: 4 };
   let nextId = 10;
@@ -145,7 +148,12 @@ export function createMockApi(opts: MockOptions = {}): MockHandle {
     async login(username, password) {
       await wait();
       if (scenario === 'offline') throw new ApiError('network', 0, 'ติดต่ออุปกรณ์ไม่ได้');
-      if (loginFailures >= MAX_LOGIN_FAILURES) throw httpError(429, 'ลองผิดหลายครั้งเกินไป กรุณารอสักครู่แล้วลองใหม่', 'rate_limited');
+      // Per-IP rate limit is the only login case that answers 429 (with Retry-After).
+      if (rateLimitRetryAfter !== null) {
+        throw new ApiError('http', 429, 'rate limited', 'rate_limited', rateLimitRetryAfter);
+      }
+      // Lockout/backoff after repeated failures answers the same 401 as a wrong password (never 429).
+      if (loginFailures >= MAX_LOGIN_FAILURES) throw httpError(401, 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง', 'invalid_credentials');
       if (username !== DEMO_USER || password !== DEMO_PASSWORD) {
         loginFailures++;
         throw httpError(401, 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง', 'invalid_credentials');
@@ -363,6 +371,9 @@ export function createMockApi(opts: MockOptions = {}): MockHandle {
     api,
     live,
     getScenario: () => scenario,
+    setRateLimit(sec) {
+      rateLimitRetryAfter = sec;
+    },
     demo: { username: DEMO_USER, password: DEMO_PASSWORD },
     setScenario(s) {
       scenario = s;

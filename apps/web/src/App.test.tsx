@@ -45,6 +45,18 @@ describe('authentication gate', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
   });
 
+  it('shows a wait hint when a lockout answers 401, and the rate-limit text with Retry-After on 429', async () => {
+    const h = setup();
+    h.setRateLimit(20);
+    await userEvent.type(await screen.findByLabelText('ชื่อผู้ใช้'), DEMO_USER);
+    await userEvent.type(screen.getByLabelText('รหัสผ่าน'), DEMO_PASSWORD);
+    await userEvent.click(screen.getByRole('button', { name: 'เข้าสู่ระบบ' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('รออีก 20 วินาที');
+    h.setRateLimit(null);
+    await userEvent.click(screen.getByRole('button', { name: 'เข้าสู่ระบบ' }));
+    expect(await screen.findByText('เครื่องจักรทั้งหมดของอุปกรณ์นี้')).toBeInTheDocument();
+  });
+
   it('logs in, leaves nothing in web storage, and logs out again', async () => {
     setup();
     await login();
