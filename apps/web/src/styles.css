@@ -74,7 +74,7 @@ input, select { font: inherit; min-height: var(--tap); padding: .4rem .6rem; bor
 .topbar__spacer { flex: 1; }
 .topbar__meta { color: var(--muted); }
 .topbar__machine { display: inline-flex; gap: .5rem; align-items: center; }
-.brand { font-weight: 800; letter-spacing: .08em; color: var(--text); text-decoration: none; padding: 0 .5rem; }
+.brand { display: inline-flex; align-items: center; min-height: var(--tap); font-weight: 800; letter-spacing: .08em; color: var(--text); text-decoration: none; padding: 0 .5rem; }
 .chip { border: 1px solid var(--border); border-radius: 999px; padding: .15rem .7rem; font-size: .9rem; }
 .tabs { display: flex; gap: .25rem; overflow-x: auto; padding: 0 1rem; max-width: 1100px; margin: 0 auto; }
 .tab { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 1rem; color: var(--text); text-decoration: none; border-bottom: 4px solid transparent; white-space: nowrap; }
@@ -119,16 +119,18 @@ input, select { font: inherit; min-height: var(--tap); padding: .4rem .6rem; bor
 
 /* charts */
 .chart { margin: 0; }
-.chart svg { width: 100%; height: auto; display: block; }
+.chart__scroll { overflow-x: auto; }
+.chart__scroll svg { width: 100%; min-width: 560px; height: auto; display: block; }
+.chart__legend svg { flex-shrink: 0; }
 .chart__plot { fill: var(--surface); stroke: var(--border); stroke-width: 1; }
 .chart__grid { stroke: #c9ced6; stroke-width: 1; }
 .chart__tick { fill: var(--muted); font-size: 11px; }
 .chart__axis { fill: var(--text); font-size: 12px; }
 .chart__line { stroke: var(--text); stroke-width: 2; fill: none; }
 .chart__threshold { stroke: var(--danger); stroke-width: 2; stroke-dasharray: 10 3 2 3; }
-.chart__threshold-label { fill: var(--danger); font-size: 12px; font-weight: 700; }
+.chart__threshold-label { fill: var(--danger); font-size: 12px; font-weight: 700; stroke: #fff; stroke-width: 4px; paint-order: stroke; }
 .chart__legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin-top: .25rem; }
-.chart__legend-item { display: inline-flex; align-items: center; gap: .4rem; }
+.chart__legend-item { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; }
 
 /* login */
 .login { min-height: 80vh; display: grid; place-items: center; padding: 1rem; }

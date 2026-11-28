@@ -47,6 +47,8 @@ export function LineChart({ series, xMin, xMax, yMin, yMax, xLabel, yLabel, xTic
 
   return (
     <figure className="chart">
+      {/* narrow screens scroll the plot sideways instead of shrinking the text */}
+      <div className="chart__scroll" tabIndex={0} aria-label={`${ariaLabel} (เลื่อนดูได้)`} role="group">
       <svg viewBox={`0 0 ${W} ${height}`} role="img" aria-label={ariaLabel} preserveAspectRatio="xMidYMid meet">
         <rect x={M.l} y={M.t} width={pw} height={ph} className="chart__plot" />
         {yTicks.map((t) => (
@@ -58,7 +60,7 @@ export function LineChart({ series, xMin, xMax, yMin, yMax, xLabel, yLabel, xTic
           </g>
         ))}
         {ticks.map((t) => (
-          <text key={t.at} x={px(t.at)} y={height - M.b + 16} textAnchor="middle" className="chart__tick">
+          <text key={t.at} x={px(t.at)} y={height - M.b + 16} textAnchor={t.at <= 0 ? 'start' : t.at >= 1 ? 'end' : 'middle'} className="chart__tick">
             {t.label}
           </text>
         ))}
@@ -84,6 +86,7 @@ export function LineChart({ series, xMin, xMax, yMin, yMax, xLabel, yLabel, xTic
           );
         })}
       </svg>
+      </div>
       <figcaption className="chart__legend">
         {series.map((s) => (
           <span key={s.id} className="chart__legend-item">
