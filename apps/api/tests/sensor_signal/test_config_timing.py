@@ -106,27 +106,38 @@ def test_sensor_and_analysis_never_read_system_clock():
     root = pathlib.Path(__file__).resolve().parents[2] / "app"
     # file -> names allowed from the time module (monotonic is injected as a diagnostic clock / sleep for polling)
     allowed = {"mpu6050.py": {"monotonic", "sleep"}}
-    bad_modules = {"time", "datetime", "calendar", "timeit"}
+    bad_modules = {"time", "datetime", "calendar", "timeit", "importlib", "sched", "zoneinfo"}
+    bad_names = {"perf_counter", "time_ns", "utcnow", "today", "__import__", "import_module", "datetime64",
+                 "getloadavg", "clock_gettime", "process_time"}
     seen_allowed = set()
-    for pkg in ("sensor", "analysis"):
-        for f in (root / pkg).glob("*.py"):
-            tree = ast.parse(f.read_text(encoding="utf-8"))
-            ok = allowed.get(f.name, set())
-            module_aliases = set()
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Import):
-                    for a in node.names:
-                        if a.name.split(".")[0] in bad_modules:
-                            assert f.name in allowed and a.name == "time", (f, a.name)
-                            module_aliases.add(a.asname or a.name)
-                elif isinstance(node, ast.ImportFrom):
-                    assert (node.module or "").split(".")[0] not in bad_modules, (f, node.module)
-                elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
-                    if node.value.id in module_aliases:
-                        assert node.attr in {"monotonic", "sleep"}, (f, node.attr)
-                        seen_allowed.add(node.attr)
-            # any use of a time-module alias or of risky bare names
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Name) and node.id in {"perf_counter", "time_ns", "utcnow", "today"}:
-                    raise AssertionError((f, node.id))
+    files = [f for pkg in ("sensor", "analysis") for f in (root / pkg).rglob("*.py")]
+    assert len(files) >= 10
+    for f in files:
+        tree = ast.parse(f.read_text(encoding="utf-8"))
+        module_aliases = set()
+        os_aliases = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for a in node.names:
+                    top = a.name.split(".")[0]
+                    if top in bad_modules:
+                        assert f.name in allowed and a.name == "time", (f, a.name)
+                        module_aliases.add(a.asname or a.name)
+                    if top == "os":
+                        os_aliases.add(a.asname or a.name)
+            elif isinstance(node, ast.ImportFrom):
+                top = (node.module or "").split(".")[0]
+                assert top not in bad_modules, (f, node.module)
+                assert not (top == "os" and any(a.name in {"times", "getloadavg"} for a in node.names)), f
+            elif isinstance(node, ast.Attribute):
+                if isinstance(node.value, ast.Name) and node.value.id in module_aliases:
+                    assert node.attr in allowed[f.name], (f, node.attr)
+                    seen_allowed.add(node.attr)
+                if isinstance(node.value, ast.Name) and node.value.id in os_aliases:
+                    assert node.attr not in {"times", "getloadavg"}, (f, node.attr)
+                assert node.attr not in bad_names, (f, node.attr)
+            elif isinstance(node, ast.Name):
+                assert node.id not in bad_names, (f, node.id)
+            elif isinstance(node, ast.Constant) and node.value == "now":
+                raise AssertionError((f, "'now' string literal (e.g. datetime64('now'))"))
     assert seen_allowed == {"monotonic", "sleep"}  # the scan really inspected mpu6050.py
