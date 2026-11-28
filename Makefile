@@ -1,22 +1,29 @@
-# Owner: infra-devops. App targets stay placeholders until app code exists.
-.PHONY: dev test lint build-arm64 check-secrets compose-config compose-config-real quick-tunnel-up quick-tunnel-down quick-tunnel-config
+# Owner: infra-devops.
+.PHONY: dev test lint web-build build-arm64 check-secrets compose-config compose-config-real quick-tunnel-up quick-tunnel-down quick-tunnel-config
 
 dev:
 	@echo "placeholder: no app code yet"
 
-# Runs only the tools/ tests for now (stdlib unittest, no new dependency).
+# test: runs everything it can and prints what it skipped (a missing tool never fails the target, never silent).
+# Needs bash for scripts/. Web tests need node and npm plus a prior `npm ci` in apps/web.
 test:
 	python -m unittest discover -s tools -p "test_*.py"
 	bash scripts/test-check-secrets.sh
 	bash scripts/test-quick-tunnel.sh
-	@echo "note: apps/api tests do not exist yet"
+	cd apps/api && python -m pytest -q
+	@if command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then 	  if [ -d apps/web/node_modules ]; then cd apps/web && npm test; 	  else echo "SKIPPED web tests: apps/web/node_modules missing (run: cd apps/web && npm ci)"; fi; 	else echo "SKIPPED web tests: node/npm not found"; fi
 
+# lint: ruff check + ruff format --check on apps/api (ruff comes from apps/api/requirements-dev.txt).
 lint:
-	@echo "placeholder: formatter/linter TBD (needs user approval for new deps)"
+	@if python -m ruff --version >/dev/null 2>&1; then 	  cd apps/api && python -m ruff check . && python -m ruff format --check .; 	else echo "SKIPPED lint: ruff not installed (run: pip install -r apps/api/requirements-dev.txt)"; fi
 
-# Needs Docker buildx (and QEMU when building on a non-arm64 machine).
+# web-build: static dashboard into apps/web/dist (the Docker image builds it itself; this is for local checks).
+web-build:
+	@if command -v npm >/dev/null 2>&1; then cd apps/web && npm ci && npm run build; 	else echo "SKIPPED web-build: node/npm not found"; exit 1; fi
+
+# Needs Docker buildx (and QEMU when building on a non-arm64 machine). Context is the repo root.
 build-arm64:
-	docker buildx build --platform linux/arm64 -t vimpac-api:local apps/api
+	docker buildx build --platform linux/arm64 -f apps/api/Dockerfile -t vimpac-api:local .
 
 # compose-config: works on a fresh checkout/CI. Validates with a generated dummy env file (dummy values only)
 # in a temp dir that is deleted afterwards. Never touches the real .env. Needs Compose >= 2.24.
