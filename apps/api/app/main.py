@@ -18,6 +18,7 @@ from app.core.ratelimit import RateLimiter
 from app.interfaces import FixedClock, Services, UnixSocketWifi
 from app.repositories import data
 from app.repositories.db import Database
+from app.web_static import API_CSP, SECURITY_HEADERS, install_static
 
 log = logging.getLogger("vimpac.api")
 API_PREFIX = "/api/v1"
@@ -83,11 +84,15 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             return error_response(403, "forbidden_origin", "origin not allowed")
         response = await call_next(request)
         response.headers.setdefault("Cache-Control", "no-store")
-        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        for name, value in SECURITY_HEADERS.items():
+            response.headers.setdefault(name, value)
+        response.headers.setdefault("Content-Security-Policy", API_CSP)
         return response
 
     for r in (auth.public, auth.protected, device.public, device.router, machines.router, device.ws_router):
         app.include_router(r, prefix=API_PREFIX)
+    # Must be last so the catch-all never shadows an API route. Deliberately unauthenticated (see web_static).
+    install_static(app, settings.web_dir)
     return app
 
 
