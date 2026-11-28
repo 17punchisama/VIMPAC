@@ -15,6 +15,7 @@ from app.core.clientip import parse_trusted_proxies
 from app.core.config import Settings
 from app.core.errors import error_response, install_error_handlers
 from app.core.ratelimit import RateLimiter
+from app.core.security import configure_gate
 from app.interfaces import FixedClock, Services, UnixSocketWifi
 from app.repositories import data
 from app.repositories.db import Database
@@ -26,7 +27,16 @@ API_PREFIX = "/api/v1"
 
 def run_retention_once(ctx: AppContext) -> dict[str, int]:
     with ctx.db.transaction() as conn:
-        return data.run_retention(conn, ctx.settings.retention_days, ctx.settings.raw_capture_max_count)
+        st = ctx.settings
+        return data.run_retention(
+            conn,
+            st.retention_days,
+            st.raw_capture_max_count,
+            audit_days=st.audit_retention_days,
+            audit_max_rows=st.audit_max_rows,
+            login_failed_max_rows=st.audit_login_failed_max_rows,
+            loginfail_max_keys=st.loginfail_max_keys,
+        )
 
 
 async def _retention_loop(ctx: AppContext) -> None:
@@ -43,6 +53,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     settings = settings or Settings.from_env()
     if services is None:
         services = Services(clock=FixedClock(settings.time_synced), wifi=UnixSocketWifi(settings.wifi_socket_path))
+    configure_gate(settings.hash_concurrency, settings.hash_wait_seconds)
     db = Database(settings.db_path, settings.busy_timeout_ms)
     db.migrate()
     ctx = AppContext(
@@ -78,10 +89,13 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         ip = client_ip(request)
         if not ctx.api_limiter.allow(ip):
             return error_response(
-                429, "rate_limited", "too many requests", {"Retry-After": str(settings.api_rate_window_seconds)}
+                429,
+                "rate_limited",
+                "too many requests",
+                {"Retry-After": str(settings.api_rate_window_seconds), "Cache-Control": "no-store"},
             )
         if request.method in STATE_CHANGING and not origin_allowed(settings, request.headers.get("origin")):
-            return error_response(403, "forbidden_origin", "origin not allowed")
+            return error_response(403, "forbidden_origin", "origin not allowed", {"Cache-Control": "no-store"})
         response = await call_next(request)
         response.headers.setdefault("Cache-Control", "no-store")
         for name, value in SECURITY_HEADERS.items():

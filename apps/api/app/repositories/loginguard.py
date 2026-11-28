@@ -63,8 +63,10 @@ def remaining(state: dict[str, Any] | None, now_epoch: float, max_delay: float) 
     return min(max(float(state.get("n", 0.0)) - now_epoch, 0.0), max_delay)
 
 
-def purge_stale(conn: sqlite3.Connection, now_epoch: float) -> int:
+def purge_stale(conn: sqlite3.Connection, now_epoch: float, max_keys: int = 5_000) -> int:
+    """Drop idle states, then keep at most `max_keys` states (the most recently updated ones)."""
     removed = 0
+    live: list[tuple[float, str]] = []
     for row in conn.execute(
         "SELECT key, value_json FROM settings WHERE substr(key, 1, ?) = ?", (len(PREFIX), PREFIX)
     ).fetchall():
@@ -74,5 +76,12 @@ def purge_stale(conn: sqlite3.Connection, now_epoch: float) -> int:
             t = 0.0
         if now_epoch - t > STALE_AFTER_SECONDS or t > now_epoch + STALE_AFTER_SECONDS:
             conn.execute("DELETE FROM settings WHERE key = ?", (row["key"],))
+            removed += 1
+        else:
+            live.append((t, row["key"]))
+    if len(live) > max_keys:
+        live.sort()
+        for _, key in live[: len(live) - max_keys]:
+            conn.execute("DELETE FROM settings WHERE key = ?", (key,))
             removed += 1
     return removed

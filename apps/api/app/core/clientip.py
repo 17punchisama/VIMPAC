@@ -43,8 +43,17 @@ def _normalize(addr: IPAddress) -> IPAddress:
     return addr
 
 
+def _bucket(addr: IPAddress) -> str:
+    """Rate-limit/backoff key: IPv4 per address, IPv6 per /64 (one subscriber owns a whole /64, so the full
+    address would let a single attacker mint unlimited keys)."""
+    if isinstance(addr, ipaddress.IPv6Address):
+        return str(ipaddress.IPv6Network((int(addr) >> 64 << 64, 64)))
+    return str(addr)
+
+
 def resolve_client_ip(peer: str | None, cf_header_values: Sequence[str], trusted: Sequence[IPNetwork]) -> str:
-    """Return the key to use for rate limiting / lockout. Falls back to the peer address."""
+    """Return the key to use for rate limiting / backoff. Falls back to the peer address.
+    IPv6 addresses are grouped by /64 (IPv4-mapped IPv6 is treated as IPv4)."""
     if not peer:
         return "unknown"
     try:
@@ -52,13 +61,13 @@ def resolve_client_ip(peer: str | None, cf_header_values: Sequence[str], trusted
     except ValueError:
         return peer  # not an IP (e.g. test client); never trust the header then
     if not any(peer_ip in net for net in trusted if net.version == peer_ip.version):
-        return str(peer_ip)
+        return _bucket(peer_ip)
     if len(cf_header_values) != 1 or "," in cf_header_values[0]:
-        return str(peer_ip)
+        return _bucket(peer_ip)
     try:
-        return str(_normalize(ipaddress.ip_address(cf_header_values[0].strip())))
+        return _bucket(_normalize(ipaddress.ip_address(cf_header_values[0].strip())))
     except ValueError:
-        return str(peer_ip)
+        return _bucket(peer_ip)
 
 
 def client_ip_from_headers(peer: str | None, headers: Mapping[str, str] | object, trusted: Sequence[IPNetwork]) -> str:

@@ -60,3 +60,16 @@
 | DLPF_CFG ที่เลือกให้ bandwidth < sample_rate/2 (เลี่ยง alias); ถ้าไม่ใช่ `alias_risk=True` และ feature จะมี warning | ต้องเลือกค่า config | [ ] |
 | Index 0 ของ session คือ sample แรกหลังเปิด FIFO ห่างจาก epoch ที่ใช้ sync ได้ไม่เกินช่วง polling (สำคัญถ้าต้องการเวลา absolute ละเอียด) | ยังไม่ได้วัด | [ ] |
 | หลัง session แตกจาก gap ใหญ่หรือ overflow เวลา absolute ของ session ใหม่ต้องมี epoch ใหม่จากการ sync (ไม่ต่อเนื่องกับ session ก่อน) | ต้องออกแบบฝั่ง backend | [ ] |
+
+## เพิ่มจาก backend-api — argon2id, rate limit และ SQLite บน Pi 5 (ยังไม่เคยวัดบน Pi; ค่าในโค้ดมาจากค่าเริ่มต้นของ library)
+พารามิเตอร์ปัจจุบัน (pin ใน `app/core/security.py`): argon2id time_cost 3, memory 64 MiB, parallelism 4; hash/verify พร้อมกันได้ 2 (`VIMPAC_HASH_CONCURRENCY`) รอคิวสูงสุด 3 วินาที (`VIMPAC_HASH_WAIT_SECONDS`) แล้วตอบ 429 ห้ามลดพารามิเตอร์โดยไม่มีผลวัดในตารางนี้
+| รายการ | ค่า | ยืนยันแล้ว |
+|---|---|---|
+| เวลา 1 ครั้งของ `hash_password` และ `verify_password` ที่พารามิเตอร์ข้างต้น (มัธยฐานและ p95 ของ 20 ครั้ง ขณะ idle, ใน container จริง) | TBD (ตั้งเป้าให้ login ไม่เกิน ~1 วินาที ถ้าเกินให้พิจารณาปรับ parallelism/time_cost โดยบันทึกเหตุผลใน ADR) | [ ] |
+| RAM สูงสุด (peak RSS ของ container) ระหว่าง hash 1 ครั้ง เทียบกับ idle | TBD (คาดว่าเพิ่มราว 64 MiB ต่อ 1 ครั้ง จากพารามิเตอร์ ยังไม่ได้วัด) | [ ] |
+| Login พร้อมกัน 2, 5, 20 คำขอ (ผ่านหลาย /64 หรือปิด rate limit ชั่วคราว): เวลาตอบ p95, peak RSS, สัดส่วนที่ได้ 429 จากเพดาน (`rate_limited` หลังรอ 3 วินาที), และ sensor writer/live ยังทัน sample rate ไหม | TBD | [ ] |
+| ค่า `VIMPAC_HASH_CONCURRENCY` ที่เหมาะบน Pi 5 (1 หรือ 2) ตามผลข้างบน และ RAM ว่างของ container (`mem_limit` ใน compose) พอสำหรับ concurrency x 64 MiB + app | TBD | [ ] |
+| `argon2-cffi` มี wheel สำหรับ linux/aarch64 และ import ได้ใน image arm64 (ไม่ต้อง compile) | ยังไม่ได้ทดสอบ | [ ] |
+| Rate limiter: เวลาต่อคำขอของ `RateLimiter.allow` ที่ 10,000 key บน Pi (เครื่องพัฒนา Windows: 40,000 key ใช้ 0.12 วินาที) และ RAM ที่ 10,000 key | TBD | [ ] |
+| ที่อยู่ peer จริงของ app เมื่อ cloudflared อยู่ใน bridge network (ต้องอยู่ใน `VIMPAC_TRUSTED_PROXIES`) และ `CF-Connecting-IP` จาก Cloudflare เป็น IPv6 จริงหรือไม่ (ใช้กลุ่ม /64) | ยังไม่ได้ทดสอบ | [ ] |
+| ขนาดไฟล์ SQLite และเวลาของ retention job เมื่อ audit_log เต็มเพดาน (100,000 แถว) และ `loginfail:` 5,000 แถว บนการ์ด SD จริง (รวม WAL checkpoint) | TBD | [ ] |

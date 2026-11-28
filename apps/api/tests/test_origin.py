@@ -83,6 +83,25 @@ def test_device_id_gives_default_origin(make_client):
     assert r.status_code == 401
 
 
+def test_device_id_with_capitals_is_lowercased_in_default_origin(make_client):
+    c = make_client(allowed_origins=(), device_id="Line1")
+    assert Settings(device_id="Line1").effective_allowed_origins() == ("https://line1.vimpac.site",)
+    r = c.post(
+        f"{API}/auth/login", json={"username": "a", "password": "b"}, headers={"Origin": "https://line1.vimpac.site"}
+    )
+    assert r.status_code == 401
+
+
+def test_middleware_403_and_429_are_no_store(make_client):
+    c = make_client(api_rate_limit=3)
+    bad = c.post(f"{API}/auth/login", json={"username": "a", "password": "b"}, headers={"Origin": "https://x.test"})
+    assert bad.status_code == 403 and bad.headers["cache-control"] == "no-store"
+    for _ in range(2):  # the rejected POST above also counted against the limit of 3
+        c.get(f"{API}/health")
+    last = c.get(f"{API}/health")
+    assert last.status_code == 429 and last.headers["cache-control"] == "no-store"
+
+
 def test_env_parsing_is_exact_and_rejects_wildcards():
     s = Settings.from_env({"VIMPAC_ALLOWED_ORIGINS": " https://A.vimpac.site , http://vimpac.local "})
     assert s.allowed_origins == ("https://a.vimpac.site", "http://vimpac.local")

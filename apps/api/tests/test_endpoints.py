@@ -124,6 +124,57 @@ def test_baseline_flow_and_409s(make_client):
     assert {"baseline.start", "baseline.stop", "baseline.cancel", "machines.activate"} <= set(acts)
 
 
+def test_baseline_build_runs_outside_write_transaction_and_is_claimed_once(make_client):
+    import sqlite3
+
+    seen: dict = {}
+
+    class Builder:
+        def build(self, baseline_id):
+            # another writer must be able to take the write lock while the builder works
+            other = sqlite3.connect(c.app.state.ctx.db.path, timeout=0.2, isolation_level=None)
+            try:
+                other.execute("BEGIN IMMEDIATE")
+                other.execute("ROLLBACK")
+                seen["write_lock_free"] = True
+            finally:
+                other.close()
+            seen["second_stop"] = c.post(f"{API}/machines/{a}/baseline/stop", json={}).status_code
+            return BaselineResult(window_count=3, params_json="{}")
+
+    c = make_client(Services(baseline_builder=Builder()))
+    from app.manage import create_user
+    from tests.conftest import PASSWORD
+
+    create_user(c.app.state.ctx.db, "alice", PASSWORD)
+    c.post(f"{API}/auth/login", json={"username": "alice", "password": PASSWORD})
+    a = _machine(c, "a")
+    c.post(f"{API}/machines/{a}/activate")
+    c.post(f"{API}/machines/{a}/baseline/start")
+    done = c.post(f"{API}/machines/{a}/baseline/stop", json={})
+    assert done.status_code == 200 and done.json()["window_count"] == 3
+    assert seen == {"write_lock_free": True, "second_stop": 409}
+
+
+def test_baseline_cancelled_during_build_is_409_and_not_finished(make_client):
+    class Builder:
+        def build(self, baseline_id):
+            assert c.post(f"{API}/machines/{a}/baseline/stop", json={"cancel": True}).status_code == 200
+            return BaselineResult(window_count=3, params_json="{}")
+
+    c = make_client(Services(baseline_builder=Builder()))
+    from app.manage import create_user
+    from tests.conftest import PASSWORD
+
+    create_user(c.app.state.ctx.db, "alice", PASSWORD)
+    c.post(f"{API}/auth/login", json={"username": "alice", "password": PASSWORD})
+    a = _machine(c, "a")
+    c.post(f"{API}/machines/{a}/activate")
+    c.post(f"{API}/machines/{a}/baseline/start")
+    assert c.post(f"{API}/machines/{a}/baseline/stop", json={}).status_code == 409
+    assert c.get(f"{API}/machines/{a}/baseline/status").json()["state"] != "ready"
+
+
 def test_baseline_stop_without_builder_is_503_and_stays_collecting(logged_in):
     a = _machine(logged_in)
     logged_in.post(f"{API}/machines/{a}/activate")
@@ -154,6 +205,13 @@ def test_detector_settings_validation_and_model_info(make_client):
     )
     assert r.status_code == 200 and r.json()["model_name"] == "iforest"
     assert c.get(f"{API}/machines/{m}/detector/settings").json()["sensitivity"] == "high"
+    # only the readOnly fields are ignored; any other unknown field is rejected (contract text)
+    unknown = c.put(
+        f"{API}/machines/{m}/detector/settings", json={"detector": "ml", "sensitivity": "high", "surprise": 1}
+    )
+    assert unknown.status_code == 422 and "surprise" in unknown.json()["message"]
+    echo = {"detector": "ml", "sensitivity": "low", "model_name": "x", "model_version": None}
+    assert c.put(f"{API}/machines/{m}/detector/settings", json=echo).status_code == 200
     assert c.get(f"{API}/models/active").json() == {"model_name": "iforest", "version": "1.2.0", "checksum_ok": True}
 
 

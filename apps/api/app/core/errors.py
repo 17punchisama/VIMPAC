@@ -9,6 +9,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.core.security import HashingBusy
+
 log = logging.getLogger("vimpac.api")
 
 
@@ -40,6 +42,13 @@ def install_error_handlers(app: FastAPI) -> None:
     async def _http(_: Request, exc: StarletteHTTPException) -> JSONResponse:
         code = _HTTP_CODES.get(exc.status_code, "error")
         return error_response(exc.status_code, code, "request failed")
+
+    @app.exception_handler(HashingBusy)
+    async def _busy(_: Request, __: HashingBusy) -> JSONResponse:
+        # No new status code: the same 429 rate_limited as the per-IP limiter.
+        return error_response(
+            429, "rate_limited", "too many requests, try again later", {"Retry-After": "5", "Cache-Control": "no-store"}
+        )
 
     @app.exception_handler(Exception)
     async def _unhandled(_: Request, exc: Exception) -> JSONResponse:

@@ -72,11 +72,14 @@ class BaselineStatus(BaseModel):
 
 
 class DetectorSettingsRequest(BaseModel):
-    # model_name / model_version are readOnly in the contract: accepted and ignored.
-    model_config = ConfigDict(extra="ignore")
+    # Contract: unknown fields are rejected (422) except the readOnly model_name / model_version, which are
+    # accepted (the client may echo the GET body) and ignored.
+    model_config = ConfigDict(extra="forbid", protected_namespaces=())
     detector: Literal["statistical", "ml"]
     sensitivity: Literal["low", "medium", "high"]
     consecutive_windows: int | None = Field(default=None, ge=1, le=100)
+    model_name: str | None = Field(default=None, max_length=128, exclude=True)
+    model_version: str | None = Field(default=None, max_length=64, exclude=True)
 
 
 class DetectorSettings(BaseModel):

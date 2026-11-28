@@ -141,9 +141,48 @@ def has_raw_capture(conn: sqlite3.Connection, event_id: int) -> bool:
     return conn.execute("SELECT 1 FROM raw_captures WHERE event_id = ? LIMIT 1", (event_id,)).fetchone() is not None
 
 
-def run_retention(conn: sqlite3.Connection, retention_days: int, raw_max_count: int) -> dict[str, int]:
-    """Delete old data. Users, settings, baselines, thresholds and audit_log are never deleted here.
-    Must run inside a transaction."""
+AUDIT_MIN_KEEP = 1000  # the newest rows are never removed by the age rule (investigation needs recent history)
+LOGIN_FAILED_ACTION = "auth.login_failed"
+
+
+def prune_audit_log(conn: sqlite3.Connection, cutoff: str, max_rows: int, login_failed_max_rows: int) -> dict[str, int]:
+    """Bound audit_log growth (ADR 0005).
+
+    1. auth.login_failed rows (attacker-controlled volume) are capped on their own, newest kept, so a flood
+       can only evict its own rows and never the audit of commands that affect the machine.
+    2. Rows older than the cutoff are deleted, but only rows whose timestamp was time-synced (an unsynced
+       clock can be wrong) and never the newest AUDIT_MIN_KEEP rows.
+    3. A hard total cap keeps the newest max_rows rows.
+    """
+    out: dict[str, int] = {}
+    out["audit_login_failed"] = conn.execute(
+        "DELETE FROM audit_log WHERE action = ? AND id <= COALESCE("
+        "(SELECT id FROM audit_log WHERE action = ? ORDER BY id DESC LIMIT 1 OFFSET ?), 0)",
+        (LOGIN_FAILED_ACTION, LOGIN_FAILED_ACTION, max(login_failed_max_rows, 0)),
+    ).rowcount
+    out["audit_aged"] = conn.execute(
+        "DELETE FROM audit_log WHERE time_synced = 1 AND at < ? AND id <= COALESCE("
+        "(SELECT id FROM audit_log ORDER BY id DESC LIMIT 1 OFFSET ?), 0)",
+        (cutoff, AUDIT_MIN_KEEP),
+    ).rowcount
+    out["audit_capped"] = conn.execute(
+        "DELETE FROM audit_log WHERE id <= COALESCE((SELECT id FROM audit_log ORDER BY id DESC LIMIT 1 OFFSET ?), 0)",
+        (max(max_rows, 1),),
+    ).rowcount
+    return out
+
+
+def run_retention(
+    conn: sqlite3.Connection,
+    retention_days: int,
+    raw_max_count: int,
+    audit_days: int = 365,
+    audit_max_rows: int = 100_000,
+    login_failed_max_rows: int = 10_000,
+    loginfail_max_keys: int = 5_000,
+) -> dict[str, int]:
+    """Delete old data. Users, settings, baselines and thresholds are never deleted here; audit_log only by
+    the bounded rules in prune_audit_log. Must run inside a transaction."""
     cutoff = to_iso(utcnow() - timedelta(days=retention_days))
     deleted: dict[str, int] = {}
     # Order matters: scores reference windows; raw captures reference events.
@@ -166,6 +205,8 @@ def run_retention(conn: sqlite3.Connection, retention_days: int, raw_max_count: 
     ).rowcount
     from app.repositories import loginguard
 
-    deleted["login_failures"] = loginguard.purge_stale(conn, time.time())
+    deleted["login_failures"] = loginguard.purge_stale(conn, time.time(), loginfail_max_keys)
+    audit_cutoff = to_iso(utcnow() - timedelta(days=audit_days))
+    deleted.update(prune_audit_log(conn, audit_cutoff, audit_max_rows, login_failed_max_rows))
     deleted["sessions"] = conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now_iso(),)).rowcount
     return deleted

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from datetime import datetime
 from typing import Any
 
@@ -28,6 +29,9 @@ from app.repositories import audit, data
 from app.repositories import machines as repo
 
 router = APIRouter(tags=["machines"], dependencies=[Depends(require_user)])
+
+_building: set[int] = set()  # baseline ids whose build is in progress (single process)
+_building_lock = threading.Lock()
 
 
 def _synced(ctx: AppContext) -> bool:
@@ -254,22 +258,41 @@ def baseline_stop(
     ctx: AppContext = Depends(get_ctx),
 ) -> dict[str, Any]:
     cancel = body.cancel if body else False
-    with ctx.db.transaction() as conn:
-        _need(conn, machine_id)
-        row = repo.collecting_baseline(conn, machine_id)
-        if row is None:
-            raise ApiError(409, "not_collecting", "no baseline is being collected")
-        if cancel:
+    if cancel:
+        with ctx.db.transaction() as conn:
+            _need(conn, machine_id)
+            row = repo.collecting_baseline(conn, machine_id)
+            if row is None:
+                raise ApiError(409, "not_collecting", "no baseline is being collected")
             repo.cancel_baseline(conn, row["id"])
             audit.write(conn, user["id"], "baseline.cancel", target=str(machine_id), time_synced=_synced(ctx))
             return repo.baseline_status(conn, machine_id)
-        # Build inside the transaction so a concurrent stop cannot build twice.
-        result = ctx.services.baseline_builder.build(row["id"])
+    # The builder may take a while, so it must not run inside the write transaction (the sensor writer would
+    # wait on it). A claim in memory stops a concurrent stop from building the same baseline twice.
+    with ctx.db.read() as conn:
+        _need(conn, machine_id)
+        row = repo.collecting_baseline(conn, machine_id)
+    if row is None:
+        raise ApiError(409, "not_collecting", "no baseline is being collected")
+    baseline_id = int(row["id"])
+    with _building_lock:
+        if baseline_id in _building:
+            raise ApiError(409, "not_collecting", "no baseline is being collected")
+        _building.add(baseline_id)
+    try:
+        result = ctx.services.baseline_builder.build(baseline_id)
         if result is None:
             raise ApiError(503, "baseline_unavailable", "baseline cannot be built right now")
-        repo.finish_baseline(conn, row, result.window_count, result.params_json)
-        audit.write(conn, user["id"], "baseline.stop", target=str(machine_id), time_synced=_synced(ctx))
-        return repo.baseline_status(conn, machine_id)
+        with ctx.db.transaction() as conn:
+            current = repo.collecting_baseline(conn, machine_id)
+            if current is None or current["id"] != baseline_id:  # cancelled or finished meanwhile
+                raise ApiError(409, "not_collecting", "no baseline is being collected")
+            repo.finish_baseline(conn, current, result.window_count, result.params_json)
+            audit.write(conn, user["id"], "baseline.stop", target=str(machine_id), time_synced=_synced(ctx))
+            return repo.baseline_status(conn, machine_id)
+    finally:
+        with _building_lock:
+            _building.discard(baseline_id)
 
 
 @router.get("/machines/{machine_id}/baseline/status", response_model=BaselineStatus)

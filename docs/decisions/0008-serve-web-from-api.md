@@ -18,4 +18,4 @@
 
 ## ข้อจำกัด
 - Vite ตั้ง `base: './'` จึงอ้าง asset แบบ relative: หน้าที่ path ลึก (เช่น `/a/b`) ที่ได้ index.html จาก fallback จะโหลด `./assets/...` ผิดที่ ใช้ได้เฉพาะที่ `/` (hash routing) ถ้าจะรองรับ path ลึกให้ frontend เปลี่ยน `base` เป็น `/`
-- static ผ่าน rate limit ต่อ IP เดียวกับ API (240 คำขอ/นาที)
+- static ผ่าน rate limit ต่อ IP เดียวกับ API (240 คำขอ/นาที) key เป็น IPv4 ต่อที่อยู่หรือ IPv6 ต่อ /64 และตัว limiter จำกัดจำนวน key (10,000, ลบตัวที่ใช้ล่าสุดนานที่สุด) ดู ADR 0005; ตอบ 429/403 ของ middleware มี `Cache-Control: no-store`

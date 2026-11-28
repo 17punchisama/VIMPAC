@@ -1,8 +1,11 @@
 """Password hashing and session tokens.
 
-New hashes are argon2id (argon2-cffi defaults, PHC string "$argon2id$..."). Older hashes in the
-self-describing "scrypt$..." format (stdlib) still verify and are upgraded to argon2id on the next
-successful login (see needs_rehash).
+New hashes are argon2id (PHC string "$argon2id$..."). Older hashes in the self-describing "scrypt$..."
+format (stdlib) still verify and are upgraded to argon2id on the next successful login (see needs_rehash).
+
+Memory: one argon2id operation allocates ARGON2_MEMORY_KIB (64 MiB). The number of operations running at
+once is capped (HashGate), so N parallel logins cannot allocate N x 64 MiB on a Pi. When the gate stays
+full for `wait_seconds`, HashingBusy is raised and the API answers with the existing 429 rate_limited.
 """
 
 from __future__ import annotations
@@ -11,18 +14,59 @@ import base64
 import hashlib
 import hmac
 import secrets
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
-_ARGON2 = PasswordHasher()  # argon2id with the library's current recommended parameters
+# Parameters are pinned to the argon2-cffi 25.x defaults (same values, so existing hashes stay valid and a
+# library upgrade cannot silently change them). They are NOT weakened: measure on the Pi before changing
+# (docs/hardware-checklist.md).
+ARGON2_TIME_COST = 3
+ARGON2_MEMORY_KIB = 64 * 1024
+ARGON2_PARALLELISM = 4
+_ARGON2 = PasswordHasher(time_cost=ARGON2_TIME_COST, memory_cost=ARGON2_MEMORY_KIB, parallelism=ARGON2_PARALLELISM)
+
+
+class HashingBusy(Exception):
+    """Too many password hash/verify operations are running; try again later."""
+
+
+class HashGate:
+    """Caps concurrent hash/verify operations. Waiters block (in a worker thread) up to `wait_seconds`."""
+
+    def __init__(self, concurrency: int = 2, wait_seconds: float = 3.0) -> None:
+        self.concurrency = max(1, concurrency)
+        self.wait_seconds = wait_seconds
+        self._sem = threading.BoundedSemaphore(self.concurrency)
+
+    @contextmanager
+    def slot(self) -> Iterator[None]:
+        if not self._sem.acquire(timeout=self.wait_seconds):
+            raise HashingBusy()
+        try:
+            yield
+        finally:
+            self._sem.release()
+
+
+_gate = HashGate()
+
+
+def configure_gate(concurrency: int, wait_seconds: float) -> None:
+    global _gate  # noqa: PLW0603 - process-wide cap by design
+    _gate = HashGate(concurrency, wait_seconds)
+
 
 # Legacy scrypt parameters (verification of old hashes only).
 _MAXMEM = 64 * 1024 * 1024
 
 
 def hash_password(password: str) -> str:
-    return _ARGON2.hash(password)
+    with _gate.slot():
+        return _ARGON2.hash(password)
 
 
 def _verify_scrypt(password: str, stored: str) -> bool:
@@ -43,11 +87,13 @@ def _verify_scrypt(password: str, stored: str) -> bool:
 def verify_password(password: str, stored: str) -> bool:
     if stored.startswith("$argon2"):
         try:
-            return _ARGON2.verify(stored, password)
+            with _gate.slot():
+                return _ARGON2.verify(stored, password)
         except (VerificationError, InvalidHashError):
             return False
     if stored.startswith("scrypt$"):
-        return _verify_scrypt(password, stored)
+        with _gate.slot():
+            return _verify_scrypt(password, stored)
     return False
 
 
