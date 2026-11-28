@@ -205,6 +205,13 @@ def test_detector_settings_validation_and_model_info(make_client):
     )
     assert r.status_code == 200 and r.json()["model_name"] == "iforest"
     assert c.get(f"{API}/machines/{m}/detector/settings").json()["sensitivity"] == "high"
+    # only the readOnly fields are ignored; any other unknown field is rejected (contract text)
+    unknown = c.put(
+        f"{API}/machines/{m}/detector/settings", json={"detector": "ml", "sensitivity": "high", "surprise": 1}
+    )
+    assert unknown.status_code == 422 and "surprise" in unknown.json()["message"]
+    echo = {"detector": "ml", "sensitivity": "low", "model_name": "x", "model_version": None}
+    assert c.put(f"{API}/machines/{m}/detector/settings", json=echo).status_code == 200
     assert c.get(f"{API}/models/active").json() == {"model_name": "iforest", "version": "1.2.0", "checksum_ok": True}
 
 
