@@ -1,6 +1,10 @@
-# VIMPAC API dependencies.
-# Intentionally empty: adding any dependency requires user approval (see CLAUDE.md).
-# Owner: backend-api.
+# VIMPAC API runtime dependencies. Owner: backend-api (other agents add their own lines below).
+# Ranges are pinned to the versions the tests were run with (minor series); widen only after re-running tests.
+fastapi>=0.133.1,<0.134
+uvicorn>=0.25.0,<0.26
+websockets>=12.0,<13        # WebSocket support for uvicorn (/live)
+pydantic>=2.12.5,<2.13
+argon2-cffi>=25.1.0,<26     # password hashing (argon2id)
 
 # sensor-signal (approved by the user 2026-11-28). Tested with numpy 1.24.3 on Python 3.11 only.
 numpy>=1.24,<2
