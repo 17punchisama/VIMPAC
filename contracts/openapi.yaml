@@ -11,6 +11,10 @@ info:
     Origin check (ADR 0004): request ที่เปลี่ยนสถานะ (POST/PUT/PATCH/DELETE ทุก endpoint รวม /auth/login) และ WebSocket upgrade ของ /live
     ต้องมี header Origin ที่ตรงแบบ exact match กับรายการ origin ที่ตั้งไว้ (env VIMPAC_ALLOWED_ORIGINS; ไม่มี wildcard ไม่รับ subdomain พี่น้อง)
     Origin ไม่ตรง หรือ ไม่มี header Origin => 403 code `forbidden_origin` (ไม่มี CSRF token)
+    Error ที่เกิดได้กับทุก endpoint (ไม่ระบุซ้ำทีละ path): 401 unauthorized (ไม่มี/หมดอายุ session), 403 forbidden_origin,
+    422 validation_error (body/query ไม่ผ่าน schema; request body ทุกตัว **ห้ามมี field ที่ไม่รู้จัก** ยกเว้น DetectorSettings
+    ที่ละเลย field readOnly), 429 rate_limited (มี header Retry-After), 500 internal_error. id ที่ไม่มีอยู่ => 404 not_found
+    ข้อความ error ไม่มีรายละเอียดภายในและไม่มีค่าที่ผู้ใช้ส่งมา
 servers:
   - url: /api/v1
 security:
@@ -31,7 +35,10 @@ paths:
   /auth/login:
     post:
       tags: [auth]
-      summary: Login (rate limited, lockout on repeated failures)
+      summary: |
+        Login (rate limited per client IP). After 5 consecutive failures for the same (username, client IP) further attempts
+        are delayed with exponential backoff (1s, 2s, 4s ... max 5 min); an attempt made during the delay is rejected without
+        being counted. A wrong password, unknown user and an attempt during the delay all return the same 401 body.
       security: []
       requestBody:
         required: true
@@ -39,8 +46,13 @@ paths:
           application/json:
             schema: {$ref: '#/components/schemas/LoginRequest'}
       responses:
-        '200': {description: Session cookie set}
+        '200':
+          description: Session cookie set; the body is the logged-in user
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
         '401': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
         '429': {$ref: '#/components/responses/Error'}
   /auth/logout:
     post:
@@ -73,7 +85,7 @@ paths:
                 items: {$ref: '#/components/schemas/User'}
     post:
       tags: [users]
-      summary: Create user (audited)
+      summary: Create user (audited). 409 if the username already exists.
       requestBody:
         required: true
         content:
@@ -85,6 +97,8 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/User'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
   /users/{userId}:
     delete:
       tags: [users]
@@ -92,7 +106,8 @@ paths:
       parameters:
         - {name: userId, in: path, required: true, schema: {type: integer}}
       responses:
-        '204': {description: Deleted}
+        '204': {description: Deleted (the user's sessions end)}
+        '404': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
   /machines:
     get:
@@ -120,6 +135,8 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Machine'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
   /machines/summary:
     get:
       tags: [machines]
@@ -144,14 +161,20 @@ paths:
               schema: {$ref: '#/components/schemas/Machine'}
     patch:
       tags: [machines]
-      summary: Rename machine (audited)
+      summary: Rename machine (audited). 409 if the name is taken.
       requestBody:
         required: true
         content:
           application/json:
             schema: {$ref: '#/components/schemas/CreateMachineRequest'}
       responses:
-        '200': {description: Updated}
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Machine'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
     delete:
       tags: [machines]
       summary: Delete machine and its data (audited). 409 if it is active while collecting a baseline.
@@ -161,11 +184,16 @@ paths:
   /machines/{machineId}/activate:
     post:
       tags: [machines]
-      summary: Declare the sensor is now mounted on this machine (audited). Data is attributed to it.
+      summary: Declare the sensor is now mounted on this machine (audited). Data is attributed to it. 409 while any baseline is collecting.
       parameters:
         - {$ref: '#/components/parameters/MachineId'}
       responses:
-        '200': {description: Activated}
+        '200':
+          description: Activated; the body is the machine
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Machine'}
+        '404': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
   /machines/{machineId}/overview:
     get:
@@ -218,8 +246,13 @@ paths:
           application/json:
             schema: {$ref: '#/components/schemas/SensorConfig'}
       responses:
-        '200': {description: Updated}
+        '200':
+          description: Updated; the body is the stored config
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SensorConfig'}
         '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
   /sensors/latest:
     get:
       tags: [sensors]
@@ -239,7 +272,7 @@ paths:
       parameters:
         - {name: from, in: query, schema: {type: string, format: date-time}}
         - {name: to, in: query, schema: {type: string, format: date-time}}
-        - {name: limit, in: query, schema: {type: integer}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 5000, default: 500}}
       responses:
         '200':
           description: OK
@@ -276,7 +309,7 @@ paths:
         - {name: to, in: query, schema: {type: string, format: date-time}}
         - {name: false_alarm, in: query, schema: {type: boolean}}
         - {name: has_raw, in: query, schema: {type: boolean}}
-        - {name: limit, in: query, schema: {type: integer}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 100}}
       responses:
         '200':
           description: OK
@@ -304,7 +337,7 @@ paths:
       - {name: eventId, in: path, required: true, schema: {type: integer}}
     get:
       tags: [anomaly]
-      summary: Download raw capture of an event as CSV. Time basis = start_seq / sample_rate; response header X-Time-Synced tells if wall time is trustworthy. Columns TBD.
+      summary: Download raw capture of an event as CSV. Time basis = start_seq / sample_rate; response header X-Time-Synced tells if wall time is trustworthy. Columns TBD. 404 when the event has no raw capture, 501 (not_implemented) while the capture format is undefined.
       responses:
         '200':
           description: CSV
@@ -312,6 +345,7 @@ paths:
             text/csv:
               schema: {type: string}
         '404': {$ref: '#/components/responses/Error'}
+        '501': {$ref: '#/components/responses/Error'}
   /machines/{machineId}/anomaly/events/{eventId}/mark-false-alarm:
     parameters:
       - {$ref: '#/components/parameters/MachineId'}
@@ -322,6 +356,7 @@ paths:
         - {name: eventId, in: path, required: true, schema: {type: integer}}
       responses:
         '204': {description: Marked}
+        '404': {$ref: '#/components/responses/Error'}
   /machines/{machineId}/baseline/start:
     parameters:
       - {$ref: '#/components/parameters/MachineId'}
@@ -329,14 +364,25 @@ paths:
       tags: [baseline]
       summary: Start baseline capture (audited). Machine must be active.
       responses:
-        '202': {description: Started}
+        '202':
+          description: Started
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  baseline_id: {type: integer}
+                  state: {type: string, enum: [collecting]}
+        '404': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
   /machines/{machineId}/baseline/stop:
     parameters:
       - {$ref: '#/components/parameters/MachineId'}
     post:
       tags: [baseline]
-      summary: Stop and build baseline, or cancel (audited)
+      summary: |
+        Stop and build baseline, or cancel (audited). 409 if no baseline is collecting. 503 (baseline_unavailable) if the
+        baseline cannot be built right now; the baseline then stays collecting. The body is the resulting BaselineStatus.
       requestBody:
         content:
           application/json:
@@ -345,7 +391,14 @@ paths:
               properties:
                 cancel: {type: boolean}
       responses:
-        '200': {description: Stopped}
+        '200':
+          description: Stopped (or cancelled)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BaselineStatus'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
   /machines/{machineId}/baseline/status:
     parameters:
       - {$ref: '#/components/parameters/MachineId'}
@@ -372,14 +425,20 @@ paths:
               schema: {$ref: '#/components/schemas/DetectorSettings'}
     put:
       tags: [detector]
-      summary: Update detector settings (audited)
+      summary: Update detector settings (audited). The body is the stored settings (model_* read-only, taken from the loaded model).
       requestBody:
         required: true
         content:
           application/json:
             schema: {$ref: '#/components/schemas/DetectorSettings'}
       responses:
-        '200': {description: Updated}
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DetectorSettings'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
   /live:
     get:
       tags: [sensors]
@@ -427,6 +486,7 @@ paths:
                 type: array
                 items: {$ref: '#/components/schemas/WifiNetwork'}
         '501': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
   /network/wifi/connect:
     post:
       tags: [network]
@@ -439,6 +499,7 @@ paths:
       responses:
         '202': {description: Accepted}
         '501': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
   /health:
     get:
       tags: [health]
@@ -483,16 +544,18 @@ components:
         message: {type: string}
     LoginRequest:
       type: object
+      additionalProperties: false
       required: [username, password]
       properties:
-        username: {type: string}
-        password: {type: string, writeOnly: true}
+        username: {type: string, minLength: 1, maxLength: 64, description: "trimmed and lower-cased by the server"}
+        password: {type: string, writeOnly: true, minLength: 1, maxLength: 256}
     CreateUserRequest:
       type: object
+      additionalProperties: false
       required: [username, password]
       properties:
-        username: {type: string}
-        password: {type: string, writeOnly: true}
+        username: {type: string, pattern: '^[A-Za-z0-9._-]{3,32}$', description: "3-32 characters of A-Z a-z 0-9 . _ - ; stored lower-case, unique"}
+        password: {type: string, writeOnly: true, minLength: 10, maxLength: 128, description: "stored only as an argon2id hash"}
     User:
       type: object
       properties:
@@ -501,9 +564,10 @@ components:
         created_at: {type: string, format: date-time}
     CreateMachineRequest:
       type: object
+      additionalProperties: false
       required: [name]
       properties:
-        name: {type: string}
+        name: {type: string, minLength: 1, maxLength: 64, description: "trimmed; no control characters; unique"}
     Machine:
       type: object
       properties:
@@ -511,7 +575,7 @@ components:
         name: {type: string}
         state: {type: string, enum: [normal, watch, anomaly, no_data], description: "no_data = sensor not mounted / no recent data"}
         active: {type: boolean, description: "sensor currently mounted on this machine"}
-        last_update: {type: [string, 'null'], format: date-time}
+        last_update: {type: [string, 'null'], format: date-time, description: "null = no data yet"}
         has_baseline: {type: boolean}
     MachineSummary:
       type: object
@@ -563,10 +627,11 @@ components:
         security: {type: string, description: "TBD: WPA2-Personal/Enterprise/open"}
     WifiConnectRequest:
       type: object
+      additionalProperties: false
       required: [ssid]
       properties:
-        ssid: {type: string}
-        password: {type: string, writeOnly: true, description: "never logged, never returned"}
+        ssid: {type: string, minLength: 1, maxLength: 32}
+        password: {type: string, writeOnly: true, minLength: 8, maxLength: 63, description: "never logged, never returned, never audited"}
     DeviceInfo:
       type: object
       properties:
@@ -578,33 +643,35 @@ components:
       properties:
         active_machine_id: {type: [integer, 'null'], description: machine the sensor is currently attributed to}
         state: {type: [string, 'null'], enum: [normal, watch, anomaly, no_data, null], description: "state of the active machine; null/no_data when no machine is active. 'Offline' (device unreachable) is derived by the client when requests fail; the device never reports it."}
-        last_update: {type: string, format: date-time}
+        last_update: {type: [string, 'null'], format: date-time, description: "null = no window yet or wall time not synced (the Pi has no RTC); see time_synced"}
         time_synced: {type: boolean, description: "false => timestamps flagged as unsynced"}
         sensor_ok: {type: boolean}
         remote_ok: {type: boolean}
     SensorConfig:
       type: object
       description: "UI must warn: these values set the max detectable frequency; MPU6050 bandwidth is limited (about 260 Hz, check datasheet)."
+      additionalProperties: false
       properties:
-        sample_rate_hz: {type: number, description: "TBD - allowed values confirmed on Pi"}
+        sample_rate_hz: {type: number, exclusiveMinimum: 0, maximum: 1000, description: "accepted range (0, 1000] Hz (MPU6050 accelerometer output rate); exact allowed values confirmed on Pi"}
         range_g: {type: integer, enum: [2, 4, 8, 16]}
     LatestSignal:
       type: object
       properties:
+        machine_id: {type: [integer, 'null'], description: "active machine; null when none is active"}
         sample_rate_hz: {type: number}
         axes: {type: object, description: "TBD: x/y/z waveform + spectrum arrays"}
     FeatureWindow:
       type: object
       properties:
         window_index: {type: integer}
-        time: {type: string, format: date-time}
+        time: {type: [string, 'null'], format: date-time, description: "wall time of the window; null = time not synced / unknown (the Pi has no RTC); use time_synced"}
         time_synced: {type: boolean}
         features: {type: object, description: "keys per contracts/features.md (TBD)"}
     AnomalyScore:
       type: object
       properties:
         window_index: {type: integer}
-        time: {type: string, format: date-time}
+        time: {type: [string, 'null'], format: date-time, description: "wall time of the window; null = time not synced / unknown (the Pi has no RTC)"}
         detector: {type: string, enum: [statistical, ml]}
         score: {type: number}
         threshold: {type: number}
@@ -634,7 +701,7 @@ components:
       properties:
         detector: {type: string, enum: [statistical, ml]}
         sensitivity: {type: string, enum: [low, medium, high]}
-        consecutive_windows: {type: integer, description: "TBD default"}
+        consecutive_windows: {type: [integer, 'null'], minimum: 1, maximum: 100, description: "null = detector default (TBD)"}
         model_name: {type: [string, 'null'], readOnly: true, description: from manifest.json of the loaded model}
         model_version: {type: [string, 'null'], readOnly: true}
     NetworkStatus:
