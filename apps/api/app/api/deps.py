@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import Request, WebSocket
 
 from app.core.config import Settings
+from app.core.clientip import client_ip_from_headers
 from app.core.errors import ApiError
 from app.core.ratelimit import RateLimiter
 from app.core.security import hash_session_id
@@ -24,6 +25,7 @@ class AppContext:
     services: Services
     login_limiter: RateLimiter
     api_limiter: RateLimiter
+    trusted_proxies: tuple = ()  # parsed IP networks (app.core.clientip)
 
 
 def get_ctx(request: Request) -> AppContext:
@@ -52,9 +54,10 @@ async def ws_user(ctx: AppContext, ws: WebSocket) -> dict[str, Any] | None:
 
 
 def client_ip(request: Request) -> str:
-    # TODO: behind the tunnel every request may share cloudflared's IP; trusting X-Forwarded-For /
-    # CF-Connecting-IP needs a decision (spoofable if the port is exposed). Not trusted for now.
-    return request.client.host if request.client else "unknown"
+    """Single source of the client address (rate limit, lockout): TCP peer, or CF-Connecting-IP when the
+    peer is a configured trusted proxy. X-Forwarded-For is never used."""
+    peer = request.client.host if request.client else None
+    return client_ip_from_headers(peer, request.headers, get_ctx(request).trusted_proxies)
 
 
 STATE_CHANGING = frozenset({"POST", "PUT", "PATCH", "DELETE"})

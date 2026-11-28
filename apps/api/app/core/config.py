@@ -4,6 +4,8 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+from app.core.clientip import parse_trusted_proxies
+
 
 def _bool(value: str | None, default: bool) -> bool:
     if value is None:
@@ -35,6 +37,8 @@ class Settings:
     cookie_secure: bool = True
     # Exact-match allowed Origins (scheme://host[:port]) for state-changing requests and /live. No wildcard.
     allowed_origins: tuple[str, ...] = ()
+    # CIDRs of reverse proxies (cloudflared) whose CF-Connecting-IP header is believed. Empty = trust nobody.
+    trusted_proxies: tuple[str, ...] = ()
     login_max_failures: int = 5
     login_lockout_seconds: int = 900
     login_rate_limit: int = 10  # attempts per window per client IP
@@ -74,6 +78,7 @@ class Settings:
         origins = _parse_origins(e.get("VIMPAC_ALLOWED_ORIGINS", ""))
         return cls(
             allowed_origins=origins,
+            trusted_proxies=tuple(str(n) for n in parse_trusted_proxies(e.get("VIMPAC_TRUSTED_PROXIES", "").split(","))),
             db_path=e.get("VIMPAC_DB_PATH", d.db_path),
             host=e.get("VIMPAC_HOST", d.host),
             port=i("VIMPAC_PORT", d.port),

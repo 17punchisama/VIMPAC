@@ -8,8 +8,9 @@ from typing import AsyncIterator, Awaitable, Callable
 
 from fastapi import FastAPI, Request, Response
 
-from app.api.deps import STATE_CHANGING, AppContext, origin_allowed
+from app.api.deps import STATE_CHANGING, AppContext, client_ip, origin_allowed
 from app.api.routes import auth, device, machines
+from app.core.clientip import parse_trusted_proxies
 from app.core.config import Settings
 from app.core.errors import error_response, install_error_handlers
 from app.core.ratelimit import RateLimiter
@@ -48,6 +49,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         services=services,
         login_limiter=RateLimiter(settings.login_rate_limit, settings.login_rate_window_seconds),
         api_limiter=RateLimiter(settings.api_rate_limit, settings.api_rate_window_seconds),
+        trusted_proxies=parse_trusted_proxies(settings.trusted_proxies),
     )
 
     @contextlib.asynccontextmanager
@@ -69,7 +71,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
 
     @app.middleware("http")
     async def rate_limit_and_headers(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
-        ip = request.client.host if request.client else "unknown"
+        ip = client_ip(request)
         if not ctx.api_limiter.allow(ip):
             return error_response(
                 429, "rate_limited", "too many requests", {"Retry-After": str(settings.api_rate_window_seconds)}
