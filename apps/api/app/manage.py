@@ -7,6 +7,7 @@
 
 Every command writes an audit_log row. Passwords are never logged, printed or audited.
 """
+
 from __future__ import annotations
 
 import getpass

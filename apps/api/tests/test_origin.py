@@ -1,4 +1,5 @@
 """ADR 0004 option 1: exact-match Origin check on state-changing requests and on /live."""
+
 from __future__ import annotations
 
 import asyncio
@@ -20,7 +21,9 @@ STATE_CHANGING = [
 ]
 
 
-@pytest.mark.parametrize("origin", ["https://evil.test", "https://dash.test.evil.test", "http://dash.test", "null", "*"])
+@pytest.mark.parametrize(
+    "origin", ["https://evil.test", "https://dash.test.evil.test", "http://dash.test", "null", "*"]
+)
 @pytest.mark.parametrize("method,path,body", STATE_CHANGING)
 def test_foreign_origin_rejected_with_403(logged_in, method, path, body, origin):
     r = logged_in.request(method, f"{API}{path}", json=body, headers={"Origin": origin})
@@ -66,12 +69,17 @@ def test_sibling_subdomain_not_accepted(make_client):
 def test_no_configured_origins_fails_closed(make_client):
     c = make_client(allowed_origins=(), device_id="")
     c.headers.pop("Origin", None)
-    assert c.post(f"{API}/auth/login", json={"username": "a", "password": "b"}, headers={"Origin": ORIGIN}).status_code == 403
+    assert (
+        c.post(f"{API}/auth/login", json={"username": "a", "password": "b"}, headers={"Origin": ORIGIN}).status_code
+        == 403
+    )
 
 
 def test_device_id_gives_default_origin(make_client):
     c = make_client(allowed_origins=(), device_id="line1")
-    r = c.post(f"{API}/auth/login", json={"username": "a", "password": "b"}, headers={"Origin": "https://line1.vimpac.site"})
+    r = c.post(
+        f"{API}/auth/login", json={"username": "a", "password": "b"}, headers={"Origin": "https://line1.vimpac.site"}
+    )
     assert r.status_code == 401
 
 
@@ -103,9 +111,18 @@ def _upgrade(app, cookies, origin):
         if origin:
             hdrs.append((b"origin", origin.encode()))
         scope = {
-            "type": "websocket", "path": f"{API}/live", "raw_path": f"{API}/live".encode(), "query_string": b"",
-            "headers": hdrs, "scheme": "ws", "server": ("testserver", 80), "client": ("1.2.3.4", 1),
-            "subprotocols": [], "http_version": "1.1", "root_path": "", "asgi": {"version": "3.0"},
+            "type": "websocket",
+            "path": f"{API}/live",
+            "raw_path": f"{API}/live".encode(),
+            "query_string": b"",
+            "headers": hdrs,
+            "scheme": "ws",
+            "server": ("testserver", 80),
+            "client": ("1.2.3.4", 1),
+            "subprotocols": [],
+            "http_version": "1.1",
+            "root_path": "",
+            "asgi": {"version": "3.0"},
         }
         queue = [{"type": "websocket.connect"}]
 
@@ -125,7 +142,9 @@ def test_live_rejection_happens_before_accept(logged_in):
     # A websocket.close before websocket.accept makes ASGI servers answer the upgrade with HTTP 403.
     for origin in ("https://evil.test", None):
         sent = _upgrade(logged_in.app, logged_in.cookies, origin)
-        assert sent[0] == {"type": "websocket.close", "code": 1008, "reason": ""} or sent[0]["type"] == "websocket.close"
+        assert (
+            sent[0] == {"type": "websocket.close", "code": 1008, "reason": ""} or sent[0]["type"] == "websocket.close"
+        )
         assert sent[0]["code"] == 1008
     sent = _upgrade(logged_in.app, logged_in.cookies, ORIGIN)
     assert sent[0]["type"] == "websocket.accept"

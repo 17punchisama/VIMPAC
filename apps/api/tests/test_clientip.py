@@ -1,4 +1,5 @@
 """Conditional trust of CF-Connecting-IP (trusted proxies only); X-Forwarded-For is never used."""
+
 from __future__ import annotations
 
 import dataclasses
@@ -23,7 +24,9 @@ def test_trusted_peer_header_whitespace_is_stripped():
     assert resolve_client_ip("172.18.0.2", [" 203.0.113.7 "], PROXY_NET) == "203.0.113.7"
 
 
-@pytest.mark.parametrize("bad", [["not-an-ip"], ["203.0.113.7, 198.51.100.1"], ["203.0.113.7", "198.51.100.1"], [], [""], ["1.2.3.4:80"]])
+@pytest.mark.parametrize(
+    "bad", [["not-an-ip"], ["203.0.113.7, 198.51.100.1"], ["203.0.113.7", "198.51.100.1"], [], [""], ["1.2.3.4:80"]]
+)
 def test_trusted_peer_with_bad_or_missing_header_falls_back_to_peer(bad):
     assert resolve_client_ip("172.18.0.2", bad, PROXY_NET) == "172.18.0.2"
 

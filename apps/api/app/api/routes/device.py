@@ -1,4 +1,5 @@
 """Device, sensor config, model info, network, live WebSocket and health."""
+
 from __future__ import annotations
 
 import asyncio
@@ -9,7 +10,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
-from app.api.deps import AppContext, origin_allowed, get_ctx, require_user, ws_user
+from app.api.deps import AppContext, get_ctx, origin_allowed, require_user, ws_user
 from app.api.schemas import (
     DeviceInfo,
     DeviceStatus,
@@ -117,6 +118,7 @@ def active_model(ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
 
 # ---- network (host service over a local socket; fixed command set) ----
 
+
 @router.get("/network/status", response_model=NetworkStatus, tags=["network"])
 def network_status(ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
     connected, ssid = False, None
@@ -168,7 +170,9 @@ def wifi_connect(
         raise
     finally:
         with ctx.db.transaction() as conn:
-            audit.write(conn, user["id"], "network.wifi_connect.result", target=body.ssid, detail=outcome, time_synced=synced)
+            audit.write(
+                conn, user["id"], "network.wifi_connect.result", target=body.ssid, detail=outcome, time_synced=synced
+            )
     if outcome == "not_implemented":
         raise _not_implemented()
     if outcome == "host_unavailable":

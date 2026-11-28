@@ -81,7 +81,9 @@ def test_retention_deletes_old_rows_but_keeps_users_and_audit(tmp_path):
                 (idx, t),
             )
         conn.execute("INSERT INTO anomaly_scores (window_id, detector, score, threshold) VALUES (1, 'ml', 1, 2)")
-        conn.execute("INSERT INTO events (machine_id, started_at, ended_at) VALUES (1, '2000-01-01T00:00:00.000000Z', 'e')")
+        conn.execute(
+            "INSERT INTO events (machine_id, started_at, ended_at) VALUES (1, '2000-01-01T00:00:00.000000Z', 'e')"
+        )
         conn.execute("INSERT INTO audit_log (at, action) VALUES ('2000-01-01T00:00:00.000000Z', 'a')")
     with db.transaction() as conn:
         out = data.run_retention(conn, 30, 200)

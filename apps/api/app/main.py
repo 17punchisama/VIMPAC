@@ -1,10 +1,11 @@
 """App factory and entry point (`python -m app.main`)."""
+
 from __future__ import annotations
 
 import asyncio
 import contextlib
 import logging
-from typing import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 
 from fastapi import FastAPI, Request, Response
 
@@ -66,7 +67,9 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     app = FastAPI(title="VIMPAC Device API", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.ctx = ctx
     if not settings.effective_allowed_origins():
-        log.warning("no allowed origins configured (VIMPAC_ALLOWED_ORIGINS/DEVICE_ID): state-changing requests are rejected")
+        log.warning(
+            "no allowed origins configured (VIMPAC_ALLOWED_ORIGINS/DEVICE_ID): state-changing requests are rejected"
+        )
     install_error_handlers(app)
 
     @app.middleware("http")

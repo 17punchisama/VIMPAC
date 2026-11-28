@@ -3,12 +3,14 @@
 sensor-signal implements SensorService, LiveSource and (with ml-anomaly) BaselineBuilder; ml-anomaly
 implements ModelRegistry. The API only depends on these protocols.
 """
+
 from __future__ import annotations
 
 import asyncio
 import socket
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
-from typing import Any, AsyncIterator, Protocol
+from typing import Any, Protocol
 
 
 class SensorService(Protocol):
@@ -80,6 +82,7 @@ class HostWifi(Protocol):
 
 
 # ---- null implementations (no sensor / analysis yet) ----
+
 
 class NullSensor:
     def latest_signal(self) -> dict[str, Any] | None:

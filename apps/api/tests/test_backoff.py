@@ -1,4 +1,5 @@
 """Login backoff (M3), owner CLI commands and audit gaps (M4)."""
+
 from __future__ import annotations
 
 import dataclasses
@@ -8,7 +9,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import manage
-from app.core.config import Settings
 from app.interfaces import Services, WifiNotImplemented
 from app.main import create_app
 from app.manage import create_user
@@ -126,7 +126,12 @@ def test_failed_logins_audited_aggregated_without_password(settings):
         _login(c, BAD)
     _login(c, BAD, user="nobody")
     with db.read() as conn:
-        rows = [tuple(r) for r in conn.execute("SELECT target, detail, user_id FROM audit_log WHERE action = 'auth.login_failed' ORDER BY id")]
+        rows = [
+            tuple(r)
+            for r in conn.execute(
+                "SELECT target, detail, user_id FROM audit_log WHERE action = 'auth.login_failed' ORDER BY id"
+            )
+        ]
     assert len(rows) == 2  # one aggregated row per (username, IP), not one per attempt
     assert rows[0][0] == "alice" and json.loads(rows[0][1]) == {"failures_in_window": 4} and rows[0][2] is not None
     assert rows[1][0] == "nobody" and rows[1][2] is None
@@ -169,6 +174,7 @@ def test_retention_purges_stale_failure_state(settings):
 
 
 # ---- owner CLI ----
+
 
 def test_unlock_clears_state_and_audits(settings):
     c, clock, db = _make(settings)
@@ -244,6 +250,7 @@ def test_session_revoked_after_user_delete(settings):
 
 # ---- M4: wifi connect audited before and after ----
 
+
 def test_wifi_connect_audited_before_and_after_even_on_failure(settings):
     class Wifi:
         def status(self):
@@ -254,7 +261,9 @@ def test_wifi_connect_audited_before_and_after_even_on_failure(settings):
 
         def connect(self, ssid, password):
             with db_ref[0].read() as conn:  # the attempt row must already be committed here
-                rows = [r[0] for r in conn.execute("SELECT detail FROM audit_log WHERE action = 'network.wifi_connect'")]
+                rows = [
+                    r[0] for r in conn.execute("SELECT detail FROM audit_log WHERE action = 'network.wifi_connect'")
+                ]
             seen.extend(rows)
             raise WifiNotImplemented()
 
@@ -270,6 +279,11 @@ def test_wifi_connect_audited_before_and_after_even_on_failure(settings):
     assert r.status_code == 501
     assert seen == ["attempt"]
     with db_ref[0].read() as conn:
-        rows = [tuple(x) for x in conn.execute("SELECT action, target, detail FROM audit_log WHERE action LIKE 'network.%' ORDER BY id")]
+        rows = [
+            tuple(x)
+            for x in conn.execute(
+                "SELECT action, target, detail FROM audit_log WHERE action LIKE 'network.%' ORDER BY id"
+            )
+        ]
     assert rows == [("network.wifi_connect", "ap", "attempt"), ("network.wifi_connect.result", "ap", "not_implemented")]
     assert secret not in str(rows)

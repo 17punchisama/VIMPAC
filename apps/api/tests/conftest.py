@@ -9,10 +9,10 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from app.core.config import Settings  # noqa: E402
 from app.interfaces import Services  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.manage import create_user  # noqa: E402
-from app.core.config import Settings  # noqa: E402
 
 ORIGIN = "https://dash.test"
 # Assembled at runtime so no password-like literal sits in the source (make check-secrets).

@@ -1,4 +1,5 @@
 """audit_log writer. Callers pass only identifiers/enums in `detail`, never passwords, tokens or Wi-Fi keys."""
+
 from __future__ import annotations
 
 import sqlite3

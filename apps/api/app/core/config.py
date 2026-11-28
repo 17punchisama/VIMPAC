@@ -1,4 +1,5 @@
 """Settings read from environment variables. No secrets are held here, and none are ever logged."""
+
 from __future__ import annotations
 
 import os
@@ -28,7 +29,7 @@ def _parse_origins(raw: str) -> tuple[str, ...]:
 @dataclass(frozen=True)
 class Settings:
     db_path: str = "/data/vimpac.db"
-    host: str = "0.0.0.0"  # inside the container; compose publishes on loopback only
+    host: str = "0.0.0.0"  # noqa: S104 - inside the container; compose publishes on loopback only
     port: int = 8000
     device_id: str = ""
     session_ttl_seconds: int = 8 * 3600
@@ -67,7 +68,7 @@ class Settings:
         return f"{self.device_id}.vimpac.site" if self.device_id else ""
 
     @classmethod
-    def from_env(cls, env: dict[str, str] | None = None) -> "Settings":
+    def from_env(cls, env: dict[str, str] | None = None) -> Settings:
         e = os.environ if env is None else env
         d = cls()
 
@@ -78,7 +79,9 @@ class Settings:
         origins = _parse_origins(e.get("VIMPAC_ALLOWED_ORIGINS", ""))
         return cls(
             allowed_origins=origins,
-            trusted_proxies=tuple(str(n) for n in parse_trusted_proxies(e.get("VIMPAC_TRUSTED_PROXIES", "").split(","))),
+            trusted_proxies=tuple(
+                str(n) for n in parse_trusted_proxies(e.get("VIMPAC_TRUSTED_PROXIES", "").split(","))
+            ),
             db_path=e.get("VIMPAC_DB_PATH", d.db_path),
             host=e.get("VIMPAC_HOST", d.host),
             port=i("VIMPAC_PORT", d.port),

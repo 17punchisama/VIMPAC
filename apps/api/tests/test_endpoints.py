@@ -20,7 +20,14 @@ def test_machine_crud_and_audit(logged_in, db):
     assert logged_in.post(f"{API}/machines", json={"name": "press-1"}).status_code == 409
     assert logged_in.post(f"{API}/machines", json={"name": ""}).status_code == 422
     m = logged_in.get(f"{API}/machines/{mid}").json()
-    assert m == {"id": mid, "name": "press-1", "state": "no_data", "active": False, "last_update": None, "has_baseline": False}
+    assert m == {
+        "id": mid,
+        "name": "press-1",
+        "state": "no_data",
+        "active": False,
+        "last_update": None,
+        "has_baseline": False,
+    }
     assert logged_in.patch(f"{API}/machines/{mid}", json={"name": "press-2"}).json()["name"] == "press-2"
     assert logged_in.get(f"{API}/machines/999").status_code == 404
     assert logged_in.delete(f"{API}/machines/{mid}").status_code == 204
@@ -28,10 +35,14 @@ def test_machine_crud_and_audit(logged_in, db):
 
 
 def test_summary_and_sorting(logged_in, db):
-    a, b = _machine(logged_in, "b-machine"), _machine(logged_in, "a-machine")
+    a, _b = _machine(logged_in, "b-machine"), _machine(logged_in, "a-machine")
     logged_in.post(f"{API}/machines/{a}/activate")
     assert logged_in.get(f"{API}/machines/summary").json() == {
-        "normal": 0, "watch": 0, "anomaly": 0, "no_data": 2, "total": 2,
+        "normal": 0,
+        "watch": 0,
+        "anomaly": 0,
+        "no_data": 2,
+        "total": 2,
     }
     assert [m["name"] for m in logged_in.get(f"{API}/machines").json()] == ["a-machine", "b-machine"]
     # Open anomaly event on a machine with a fresh window -> anomaly state, sorted first.
@@ -54,10 +65,17 @@ def test_activate_switches_and_notifies_sensor(make_client):
     calls = []
 
     class S:
-        def latest_signal(self): return None
-        def apply_config(self, r, g): calls.append(("cfg", r, g))
-        def on_machine_activated(self, m): calls.append(("act", m))
-        def sensor_ok(self): return True
+        def latest_signal(self):
+            return None
+
+        def apply_config(self, r, g):
+            calls.append(("cfg", r, g))
+
+        def on_machine_activated(self, m):
+            calls.append(("act", m))
+
+        def sensor_ok(self):
+            return True
 
     c = make_client(Services(sensor=S()))
     from app.manage import create_user
@@ -77,7 +95,8 @@ def test_activate_switches_and_notifies_sensor(make_client):
 
 def test_baseline_flow_and_409s(make_client):
     class Builder:
-        def build(self, baseline_id): return BaselineResult(window_count=42, params_json='{"mean":1}')
+        def build(self, baseline_id):
+            return BaselineResult(window_count=42, params_json='{"mean":1}')
 
     c = make_client(Services(baseline_builder=Builder()))
     from app.manage import create_user
@@ -115,7 +134,8 @@ def test_baseline_stop_without_builder_is_503_and_stays_collecting(logged_in):
 
 def test_detector_settings_validation_and_model_info(make_client):
     class Models:
-        def active_model(self): return ModelInfo("iforest", "1.2.0", True)
+        def active_model(self):
+            return ModelInfo("iforest", "1.2.0", True)
 
     c = make_client(Services(models=Models()))
     from app.manage import create_user
@@ -124,7 +144,10 @@ def test_detector_settings_validation_and_model_info(make_client):
     create_user(c.app.state.ctx.db, "alice", PASSWORD)
     c.post(f"{API}/auth/login", json={"username": "alice", "password": PASSWORD})
     m = _machine(c)
-    assert c.put(f"{API}/machines/{m}/detector/settings", json={"detector": "bogus", "sensitivity": "low"}).status_code == 422
+    assert (
+        c.put(f"{API}/machines/{m}/detector/settings", json={"detector": "bogus", "sensitivity": "low"}).status_code
+        == 422
+    )
     r = c.put(
         f"{API}/machines/{m}/detector/settings",
         json={"detector": "ml", "sensitivity": "high", "consecutive_windows": 3, "model_name": "ignored"},
@@ -141,7 +164,11 @@ def test_models_active_404_when_none(logged_in):
 def test_sensor_config_defaults_validation_and_audit(logged_in, db):
     cfg = logged_in.get(f"{API}/sensors/config").json()
     assert cfg["range_g"] in (2, 4, 8, 16)
-    for bad in ({"sample_rate_hz": 5000, "range_g": 4}, {"sample_rate_hz": 100, "range_g": 3}, {"sample_rate_hz": 0, "range_g": 4}):
+    for bad in (
+        {"sample_rate_hz": 5000, "range_g": 4},
+        {"sample_rate_hz": 100, "range_g": 3},
+        {"sample_rate_hz": 0, "range_g": 4},
+    ):
         assert logged_in.put(f"{API}/sensors/config", json=bad).status_code == 422
     assert logged_in.put(f"{API}/sensors/config", json={"sample_rate_hz": 250, "range_g": 2}).status_code == 200
     assert logged_in.get(f"{API}/sensors/config").json() == {"sample_rate_hz": 250.0, "range_g": 2}
@@ -156,13 +183,17 @@ def test_sensors_latest_without_sensor(logged_in):
 def _seed_history(db, mid):
     with db.transaction() as conn:
         conn.execute("INSERT INTO capture_sessions (machine_id, sample_rate, range_g) VALUES (?, 500, 4)", (mid,))
-        for i, t in enumerate(["2026-01-01T00:00:00.000000Z", "2026-01-02T00:00:00.000000Z", "2026-01-03T00:00:00.000000Z"]):
+        for i, t in enumerate(
+            ["2026-01-01T00:00:00.000000Z", "2026-01-02T00:00:00.000000Z", "2026-01-03T00:00:00.000000Z"]
+        ):
             conn.execute(
                 "INSERT INTO feature_windows (machine_id, session_id, window_index, t_start, wall_time, sample_rate,"
                 " range_g, features_json) VALUES (?, 1, ?, 0, ?, 500, 4, '{\"x_rms\": 0.5}')",
                 (mid, i, t),
             )
-            conn.execute("INSERT INTO anomaly_scores (window_id, detector, score, threshold) VALUES (?, 'ml', ?, 2)", (i + 1, i))
+            conn.execute(
+                "INSERT INTO anomaly_scores (window_id, detector, score, threshold) VALUES (?, 'ml', ?, 2)", (i + 1, i)
+            )
         conn.execute(
             "INSERT INTO events (machine_id, started_at, peak_score, detector, sensitivity)"
             " VALUES (?, '2026-01-02T00:00:00.000000Z', 3, 'ml', 'low')",
@@ -219,7 +250,6 @@ def test_overview_shape(logged_in, db):
 
 
 def test_device_endpoints(make_client, settings):
-    import dataclasses
 
     c = make_client(device_id="line1")
     from app.manage import create_user
@@ -234,9 +264,14 @@ def test_device_endpoints(make_client, settings):
 
 def test_network_status_and_wifi_stubs(make_client):
     class Wifi:
-        def status(self): return WifiStatus(True, "factory-ap")
-        def scan(self): raise AssertionError("must not be called")
-        def connect(self, ssid, password): raise AssertionError("must not be called")
+        def status(self):
+            return WifiStatus(True, "factory-ap")
+
+        def scan(self):
+            raise AssertionError("must not be called")
+
+        def connect(self, ssid, password):
+            raise AssertionError("must not be called")
 
     from app.interfaces import UnixSocketWifi
     from app.manage import create_user
@@ -257,9 +292,14 @@ def test_network_status_and_wifi_stubs(make_client):
 
 def test_wifi_connect_validates_and_never_audits_password(make_client):
     class Wifi:
-        def status(self): raise WifiUnavailable()
-        def scan(self): return []
-        def connect(self, ssid, password): self.args = (ssid, password)
+        def status(self):
+            raise WifiUnavailable()
+
+        def scan(self):
+            return []
+
+        def connect(self, ssid, password):
+            self.args = (ssid, password)
 
     from app.manage import create_user
     from tests.conftest import PASSWORD
@@ -284,3 +324,33 @@ def test_retention_job_runs_once(logged_in):
     from app.main import run_retention_once
 
     assert "feature_windows" in run_retention_once(logged_in.app.state.ctx)
+
+
+def test_incomplete_windows_never_returned_or_scored_as_valid(logged_in, db):
+    """complete = 0 rows (unknown sample loss, features_json = '{}') must not appear in history, scores or state."""
+    from app.core.clock import now_iso
+
+    mid = _machine(logged_in)
+    logged_in.post(f"{API}/machines/{mid}/activate")
+    with db.transaction() as conn:
+        conn.execute("INSERT INTO capture_sessions (machine_id, sample_rate, range_g) VALUES (?, 500, 4)", (mid,))
+        conn.execute(
+            "INSERT INTO feature_windows (machine_id, session_id, window_index, t_start, wall_time, sample_rate,"
+            " range_g, features_json, complete) VALUES (?, 1, 0, 0, ?, 500, 4, '{}', 0)",
+            (mid, now_iso()),
+        )
+        conn.execute("INSERT INTO anomaly_scores (window_id, detector, score, threshold) VALUES (1, 'ml', 9, 2)")
+    base = f"{API}/machines/{mid}"
+    assert logged_in.get(f"{base}/features/history").json() == []
+    assert logged_in.get(f"{base}/anomaly/scores").json() == []
+    m = logged_in.get(base).json()
+    assert m["state"] == "no_data" and m["last_update"] is None
+    assert logged_in.get(f"{base}/overview").json()["score"] is None
+    with db.transaction() as conn:
+        conn.execute(
+            "INSERT INTO feature_windows (machine_id, session_id, window_index, t_start, wall_time, sample_rate,"
+            " range_g, features_json, complete) VALUES (?, 1, 1, 0, ?, 500, 4, '{\"x_rms\": 1}', 1)",
+            (mid, now_iso()),
+        )
+    assert [f["window_index"] for f in logged_in.get(f"{base}/features/history").json()] == [1]
+    assert logged_in.get(base).json()["state"] == "normal"

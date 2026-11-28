@@ -1,15 +1,16 @@
 """Shared context and the authentication dependency used by every protected router."""
+
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 from typing import Any
 
 from fastapi import Request, WebSocket
 
-from app.core.config import Settings
 from app.core.clientip import client_ip_from_headers
+from app.core.config import Settings
 from app.core.errors import ApiError
 from app.core.ratelimit import RateLimiter
 from app.core.security import hash_session_id

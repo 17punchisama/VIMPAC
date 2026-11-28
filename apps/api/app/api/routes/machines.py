@@ -1,4 +1,5 @@
 """Machines and the per-machine data under /machines/{machineId}/..."""
+
 from __future__ import annotations
 
 import json
@@ -45,6 +46,7 @@ def _iso(dt: datetime | None) -> str | None:
 
 
 # ---- machines ----
+
 
 @router.get("/machines", response_model=list[Machine])
 def list_machines(ctx: AppContext = Depends(get_ctx)) -> list[dict[str, Any]]:
@@ -149,6 +151,7 @@ def overview(machine_id: int, ctx: AppContext = Depends(get_ctx)) -> dict[str, A
 
 # ---- features / anomaly ----
 
+
 @router.get("/machines/{machine_id}/features/history", response_model=list[FeatureWindow])
 def feature_history(
     machine_id: int,
@@ -227,6 +230,7 @@ def mark_false_alarm(
 
 # ---- baseline ----
 
+
 @router.post("/machines/{machine_id}/baseline/start", status_code=202)
 def baseline_start(
     machine_id: int, user: dict[str, Any] = Depends(require_user), ctx: AppContext = Depends(get_ctx)
@@ -276,6 +280,7 @@ def baseline_status(machine_id: int, ctx: AppContext = Depends(get_ctx)) -> dict
 
 
 # ---- detector ----
+
 
 def _detector_out(ctx: AppContext, row: sqlite3.Row) -> dict[str, Any]:
     model = ctx.services.models.active_model()

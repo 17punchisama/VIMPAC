@@ -1,4 +1,5 @@
 """Uniform error body {code, message}. Messages never include internals or request input."""
+
 from __future__ import annotations
 
 import logging

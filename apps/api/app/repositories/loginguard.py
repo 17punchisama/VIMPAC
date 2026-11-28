@@ -7,6 +7,7 @@ Schedule: after the Nth consecutive failure (N >= threshold) the next attempt mu
 1s, 2s, 4s, ... (2^(N-threshold)) capped at `max_delay`. Attempts that arrive during the wait are
 rejected without being counted, so an attacker cannot extend the wait indefinitely.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -64,7 +65,9 @@ def remaining(state: dict[str, Any] | None, now_epoch: float, max_delay: float) 
 
 def purge_stale(conn: sqlite3.Connection, now_epoch: float) -> int:
     removed = 0
-    for row in conn.execute("SELECT key, value_json FROM settings WHERE substr(key, 1, ?) = ?", (len(PREFIX), PREFIX)).fetchall():
+    for row in conn.execute(
+        "SELECT key, value_json FROM settings WHERE substr(key, 1, ?) = ?", (len(PREFIX), PREFIX)
+    ).fetchall():
         try:
             t = float(json.loads(row["value_json"]).get("t", 0))
         except (ValueError, TypeError, AttributeError):

@@ -3,10 +3,11 @@
 Only the TCP peer is trusted by default. CF-Connecting-IP is used solely when the peer is inside the
 configured trusted-proxy networks (VIMPAC_TRUSTED_PROXIES). X-Forwarded-For is never read.
 """
+
 from __future__ import annotations
 
 import ipaddress
-from typing import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
@@ -42,9 +43,7 @@ def _normalize(addr: IPAddress) -> IPAddress:
     return addr
 
 
-def resolve_client_ip(
-    peer: str | None, cf_header_values: Sequence[str], trusted: Sequence[IPNetwork]
-) -> str:
+def resolve_client_ip(peer: str | None, cf_header_values: Sequence[str], trusted: Sequence[IPNetwork]) -> str:
     """Return the key to use for rate limiting / lockout. Falls back to the peer address."""
     if not peer:
         return "unknown"

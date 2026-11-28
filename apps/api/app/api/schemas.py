@@ -1,4 +1,5 @@
 """Pydantic models for request validation and responses (mirror contracts/openapi.yaml)."""
+
 from __future__ import annotations
 
 import re

@@ -1,10 +1,11 @@
 """SQLite access: WAL, busy timeout, explicit transactions, migration from the packaged schema."""
+
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
 
 # Copy of contracts/db-schema.sql (a test fails if the two drift apart). The contracts/ directory is not
 # part of the container image, so the schema is packaged with the app.

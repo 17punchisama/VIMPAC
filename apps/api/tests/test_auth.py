@@ -125,7 +125,9 @@ def test_validation_error_does_not_echo_password(app_client):
 def test_users_create_list_delete_and_last_user_protected(logged_in, db):
     r = logged_in.post(f"{API}/users", json={"username": "Bob", "password": "another long password"})
     assert r.status_code == 201 and r.json()["username"] == "bob" and "password" not in r.text
-    assert logged_in.post(f"{API}/users", json={"username": "bob", "password": "another long password"}).status_code == 409
+    assert (
+        logged_in.post(f"{API}/users", json={"username": "bob", "password": "another long password"}).status_code == 409
+    )
     assert logged_in.post(f"{API}/users", json={"username": "carol", "password": "short"}).status_code == 422
     users = logged_in.get(f"{API}/users").json()
     assert {u["username"] for u in users} == {"alice", "bob"}
