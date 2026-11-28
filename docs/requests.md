@@ -69,7 +69,8 @@ sensor-signal (`tests/fixtures`) ขอให้ยืนยันหรือ�
 - env `VIMPAC_TRUSTED_PROXIES` = รายการ CIDR คั่นด้วย comma ของ proxy ที่เชื่อ header `CF-Connecting-IP` (เช่น subnet ของ compose ที่ cloudflared อยู่) ว่างหรือไม่ตั้ง = ไม่เชื่อใคร
 - ใช้ TCP peer (`request.client.host`) เสมอ; ถ้า peer อยู่ใน CIDR ที่เชื่อ และ header มีค่าเดียวที่เป็น IP ถูกต้อง จึงใช้ค่า header เป็นคีย์ของ rate limit (global และ login) มิฉะนั้นใช้ peer; ไม่อ่าน `X-Forwarded-For` เลย
 - ปฏิเสธตอน start: CIDR ผิดรูปแบบ หรือกว้างเกิน (IPv4 ต่ำกว่า /8, IPv6 ต่ำกว่า /32 รวม 0.0.0.0/0 และ ::/0) ข้อความ error ไม่แสดงค่าที่ใส่มา
-- lockout เป็นรายผู้ใช้ (ไม่ผูก IP) และ audit_log ไม่เก็บ IP จึงไม่มีจุดอื่นที่ใช้ client address
+- client address ใช้เป็น key ของ rate limit และ login backoff เท่านั้น: IPv6 รวมเป็น /64, IPv4 ต่อที่อยู่ (IPv4-mapped IPv6 = IPv4)
+- login ใช้ exponential backoff ต่อคู่ (username, client IP) แทน lockout รายผู้ใช้ (ผู้ใช้อนุมัติ 2026-11-28 ดู ADR 0005); audit_log ไม่เก็บ IP
 - infra-devops: ตั้ง `VIMPAC_TRUSTED_PROXIES` เป็น subnet ที่ pin ไว้ใน compose (ไม่ใช่ 0.0.0.0/0)
 
 ## ถึง sensor-signal
