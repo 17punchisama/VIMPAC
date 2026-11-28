@@ -1,3 +1,7 @@
 # VIMPAC API dependencies.
 # Intentionally empty: adding any dependency requires user approval (see CLAUDE.md).
 # Owner: backend-api.
+
+# sensor-signal (approved by the user 2026-11-28). Tested with numpy 1.24.3 on Python 3.11 only.
+numpy>=1.24,<2
+smbus2>=0.4,<1  # I2C access on the Pi (imported lazily by app.sensor.mpu6050.open_smbus2_bus)
