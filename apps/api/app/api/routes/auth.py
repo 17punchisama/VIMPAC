@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import sqlite3
@@ -13,7 +14,15 @@ from fastapi.responses import JSONResponse
 from app.api.deps import COOKIE_NAME, AppContext, client_ip, get_ctx, require_user
 from app.api.schemas import CreateUserRequest, LoginRequest, User
 from app.core.errors import ApiError
-from app.core.security import DUMMY_HASH, hash_password, hash_session_id, needs_rehash, new_session_id, verify_password
+from app.core.security import (
+    DUMMY_HASH,
+    HashingBusy,
+    hash_password,
+    hash_session_id,
+    needs_rehash,
+    new_session_id,
+    verify_password,
+)
 from app.repositories import audit, loginguard
 from app.repositories import users as users_repo
 
@@ -47,7 +56,10 @@ def login(body: LoginRequest, request: Request, ctx: AppContext = Depends(get_ct
     # 3) short write transaction
     sid = ""
     out: dict[str, Any] = {}
-    new_hash = hash_password(body.password) if success and needs_rehash(row["password_hash"]) else None
+    new_hash = None
+    if success and needs_rehash(row["password_hash"]):
+        with contextlib.suppress(HashingBusy):  # upgrade on a later login; this login already succeeded
+            new_hash = hash_password(body.password)
     if success:
         try:
             with ctx.db.transaction() as conn:

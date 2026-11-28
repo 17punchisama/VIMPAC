@@ -47,6 +47,8 @@ class Settings:
     api_rate_limit: int = 240  # requests per window per client IP (all endpoints)
     api_rate_window_seconds: int = 60
     busy_timeout_ms: int = 5000
+    hash_concurrency: int = 2  # max parallel argon2 hash/verify operations (64 MiB each); see core/security.py
+    hash_wait_seconds: float = 3.0  # a saturated gate answers 429 rate_limited after this wait
     retention_days: int = 30  # feature windows, scores, events, raw captures
     retention_interval_seconds: int = 3600
     raw_capture_max_count: int = 200
@@ -91,6 +93,8 @@ class Settings:
             db_path=e.get("VIMPAC_DB_PATH", d.db_path),
             host=e.get("VIMPAC_HOST", d.host),
             port=i("VIMPAC_PORT", d.port),
+            hash_concurrency=i("VIMPAC_HASH_CONCURRENCY", d.hash_concurrency),
+            hash_wait_seconds=float(e.get("VIMPAC_HASH_WAIT_SECONDS") or d.hash_wait_seconds),
             device_id=e.get("DEVICE_ID", d.device_id),
             session_ttl_seconds=i("VIMPAC_SESSION_TTL_SECONDS", d.session_ttl_seconds),
             cookie_secure=_bool(e.get("VIMPAC_COOKIE_SECURE"), True),

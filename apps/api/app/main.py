@@ -15,6 +15,7 @@ from app.core.clientip import parse_trusted_proxies
 from app.core.config import Settings
 from app.core.errors import error_response, install_error_handlers
 from app.core.ratelimit import RateLimiter
+from app.core.security import configure_gate
 from app.interfaces import FixedClock, Services, UnixSocketWifi
 from app.repositories import data
 from app.repositories.db import Database
@@ -52,6 +53,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     settings = settings or Settings.from_env()
     if services is None:
         services = Services(clock=FixedClock(settings.time_synced), wifi=UnixSocketWifi(settings.wifi_socket_path))
+    configure_gate(settings.hash_concurrency, settings.hash_wait_seconds)
     db = Database(settings.db_path, settings.busy_timeout_ms)
     db.migrate()
     ctx = AppContext(

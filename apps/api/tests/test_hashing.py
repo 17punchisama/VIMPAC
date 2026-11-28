@@ -58,6 +58,63 @@ def test_login_upgrades_scrypt_hash_to_argon2(app_client, db):
     assert login(c).status_code == 200
 
 
+def test_hash_gate_caps_concurrent_operations():
+    import threading
+    import time
+
+    from app.core import security
+
+    gate = security.HashGate(concurrency=2, wait_seconds=10)
+    state = {"running": 0, "peak": 0}
+    lock = threading.Lock()
+
+    def work():
+        with gate.slot():
+            with lock:
+                state["running"] += 1
+                state["peak"] = max(state["peak"], state["running"])
+            time.sleep(0.05)
+            with lock:
+                state["running"] -= 1
+
+    threads = [threading.Thread(target=work) for _ in range(12)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert state["peak"] == 2
+
+
+def test_saturated_gate_gives_429_rate_limited_without_leaking(app_client, db, monkeypatch):
+    from app.core import security
+    from app.manage import create_user
+
+    create_user(db, "alice", PASSWORD)
+    gate = security.HashGate(concurrency=1, wait_seconds=0.05)
+    monkeypatch.setattr(security, "_gate", gate)
+    with gate.slot():  # every slot is busy
+        r = login(app_client)
+        other = app_client.post(f"{API}/auth/login", json={"username": "ghost", "password": "wrong wrong wrong"})
+    assert r.status_code == other.status_code == 429
+    assert r.json() == other.json() and r.json()["code"] == "rate_limited"
+    assert "set-cookie" not in r.headers and r.headers["retry-after"]
+    assert login(app_client).status_code == 200  # recovers once a slot is free
+    with db.read() as conn:  # a saturated attempt is not counted as a failed login
+        assert conn.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'auth.login_failed'").fetchone()[0] == 0
+
+
+def test_argon2_parameters_are_pinned_at_library_defaults():
+    from argon2 import DEFAULT_MEMORY_COST, DEFAULT_PARALLELISM, DEFAULT_TIME_COST
+
+    from app.core import security
+
+    assert (security.ARGON2_TIME_COST, security.ARGON2_MEMORY_KIB, security.ARGON2_PARALLELISM) == (
+        DEFAULT_TIME_COST,
+        DEFAULT_MEMORY_COST,
+        DEFAULT_PARALLELISM,
+    )
+
+
 def test_failed_login_does_not_rehash(app_client, db):
     legacy = legacy_scrypt_hash(PASSWORD)
     with db.transaction() as conn:
