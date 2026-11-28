@@ -12,7 +12,7 @@ export function eventLabel(e: Event): string {
   return e.kind === 'anomaly' ? 'ความผิดปกติ' : 'ข้อผิดพลาดของระบบ';
 }
 
-export function scoreTicks(times: string[]) {
+export function scoreTicks(times: (string | null)[]) {
   if (times.length === 0) return undefined;
   return [0, 0.5, 1].map((f) => ({ at: f, label: formatDateTime(times[Math.round(f * (times.length - 1))]) }));
 }

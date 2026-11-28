@@ -140,7 +140,7 @@ export function History({ machine }: { machine: Machine }) {
           <ul className="list">
             {rawEvents.data.map((e) => (
               <li key={e.id}>
-                {formatDateTime(e.started_at)} ถึง {formatDateTime(e.ended_at)}
+                {formatDateTime(e.started_at)} ถึง {e.ended_at ? formatDateTime(e.ended_at) : 'ยังไม่จบ'}
                 {!e.time_synced && ' · เวลาอาจคลาดเคลื่อน'}{' '}
                 <button type="button" className="btn" onClick={() => void download(e)}>
                   ดาวน์โหลด raw (CSV)

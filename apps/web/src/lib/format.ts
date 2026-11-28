@@ -14,11 +14,16 @@ export const SENSITIVITY_LABEL = { low: 'ต่ำ', medium: 'กลาง', hig
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-/** dd/mm hh:mm in the browser's local time, as in the wireframe banners. */
+export const TIME_UNSYNCED_TEXT = 'เวลายังไม่ sync';
+
+/**
+ * dd/mm hh:mm in the browser's local time, as in the wireframe banners.
+ * The API sends null when wall time is unknown (the Pi has no RTC); never render an invalid date.
+ */
 export function formatDateTime(value: string | number | Date | null | undefined): string {
-  if (value === null || value === undefined) return '-';
+  if (value === null || value === undefined) return TIME_UNSYNCED_TEXT;
   const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '-';
+  if (Number.isNaN(d.getTime())) return TIME_UNSYNCED_TEXT;
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 

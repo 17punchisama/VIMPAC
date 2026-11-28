@@ -61,7 +61,7 @@ export function Live({ machine }: { machine: Machine }) {
         </button>
       </div>
       <p role="status" className="hint">
-        {closed ? 'การเชื่อมต่อสัญญาณสดขาด' : paused ? 'หยุดการแสดงผลชั่วคราว (ข้อมูลยังเข้าอยู่เบื้องหลัง)' : frame ? `กำลังรับสัญญาณสด · ชุดที่ ${frame.seq} · ${frame.sample_rate_hz} Hz` : 'กำลังรอสัญญาณ…'}
+        {closed ? (frame ? 'การเชื่อมต่อสัญญาณสดขาด' : 'เชื่อมต่อสัญญาณสดไม่ได้ (อาจเพราะ session หมดอายุ หรือที่อยู่ที่ใช้เปิดหน้าเว็บไม่อยู่ในรายการที่อนุญาต)') : paused ? 'หยุดการแสดงผลชั่วคราว (ข้อมูลยังเข้าอยู่เบื้องหลัง)' : frame ? `กำลังรับสัญญาณสด · ชุดที่ ${frame.seq} · ${frame.sample_rate_hz} Hz` : 'กำลังรอสัญญาณ…'}
         {frame && !frame.time_synced && ' · เวลาของอุปกรณ์ยังไม่ sync'}
       </p>
       {closed && (

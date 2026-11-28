@@ -78,6 +78,6 @@ describe('helpers', () => {
 
   it('formats dates as dd/mm hh:mm', () => {
     expect(formatDateTime(new Date(2026, 0, 5, 7, 3))).toBe('05/01 07:03');
-    expect(formatDateTime(null)).toBe('-');
+    expect(formatDateTime(null)).toBe('เวลายังไม่ sync');
   });
 });
