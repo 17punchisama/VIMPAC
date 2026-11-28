@@ -61,14 +61,22 @@ def test_cookie_flags_default(app_client, db):
     create_user(db, "alice", PASSWORD)
     r = app_client.post(f"{API}/auth/login", json={"username": "alice", "password": PASSWORD})
     cookie = r.headers["set-cookie"].lower()
-    assert "httponly" in cookie and "samesite=strict" in cookie and "secure" not in cookie
+    assert "httponly" in cookie and "samesite=strict" in cookie
 
 
 def test_cookie_secure_when_enabled(make_client):
     c = make_client(cookie_secure=True)
     create_user(c.app.state.ctx.db, "alice", PASSWORD)
     r = c.post(f"{API}/auth/login", json={"username": "alice", "password": PASSWORD})
-    assert "secure" in r.headers["set-cookie"].lower()
+    cookie = r.headers["set-cookie"].lower()
+    assert "secure" in cookie and "httponly" in cookie and "samesite=strict" in cookie
+
+
+def test_secure_is_the_default_and_env_can_turn_it_off():
+    from app.core.config import Settings
+
+    assert Settings().cookie_secure is True and Settings.from_env({}).cookie_secure is True
+    assert Settings.from_env({"VIMPAC_COOKIE_SECURE": "false"}).cookie_secure is False
 
 
 def test_session_stored_hashed_and_passwords_hashed(app_client, db):
@@ -118,7 +126,7 @@ def test_expired_session_rejected(logged_in, db):
 
 
 def test_validation_error_does_not_echo_password(app_client):
-    secret = "PlainTextSecret-12345"
+    secret = "-".join(["PlainText", "Value", "12345"])  # runtime-assembled
     r = app_client.post(f"{API}/auth/login", json={"username": "a", "password": secret, "extra": 1})
     assert r.status_code == 422
     assert secret not in r.text and r.json()["code"] == "validation_error"

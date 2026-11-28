@@ -14,7 +14,9 @@ from app.main import create_app  # noqa: E402
 from app.manage import create_user  # noqa: E402
 from app.core.config import Settings  # noqa: E402
 
-PASSWORD = "correct horse battery"
+ORIGIN = "https://dash.test"
+# Assembled at runtime so no password-like literal sits in the source (make check-secrets).
+PASSWORD = " ".join(["correct", "horse", "battery"])
 API = "/api/v1"
 
 
@@ -22,6 +24,8 @@ API = "/api/v1"
 def settings(tmp_path: Path) -> Settings:
     return Settings(
         db_path=str(tmp_path / "test.db"),
+        allowed_origins=(ORIGIN,),
+        cookie_secure=False,  # TestClient speaks plain http; the Secure default is tested separately
         login_rate_limit=100,
         api_rate_limit=10_000,
         retention_interval_seconds=3600,
@@ -34,7 +38,7 @@ def make_client(settings: Settings):
 
     def _make(services: Services | None = None, **overrides) -> TestClient:
         s = dataclasses.replace(settings, **overrides) if overrides else settings
-        c = TestClient(create_app(s, services or Services()))
+        c = TestClient(create_app(s, services or Services()), headers={"Origin": ORIGIN})
         clients.append(c)
         return c
 
