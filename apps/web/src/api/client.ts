@@ -25,6 +25,8 @@ export class ApiError extends Error {
     public status: number,
     message: string,
     public code?: string,
+    /** Seconds from the Retry-After header of a 429, when present and valid. */
+    public retryAfterSec?: number,
   ) {
     super(message);
     this.name = 'ApiError';

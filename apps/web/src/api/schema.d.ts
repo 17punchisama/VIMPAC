@@ -13,7 +13,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Login (rate limited, lockout on repeated failures) */
+        /**
+         * Login (rate limited per client IP). After 5 consecutive failures for the same (username, client IP) further attempts
+         *     are delayed with exponential backoff (1s, 2s, 4s ... max 5 min); an attempt made during the delay is rejected without
+         *     being counted. A wrong password, unknown user and an attempt during the delay all return the same 401 body.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -27,14 +31,17 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Session cookie set */
+                /** @description Session cookie set; the body is the logged-in user */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["User"];
+                    };
                 };
                 401: components["responses"]["Error"];
+                422: components["responses"]["Error"];
                 429: components["responses"]["Error"];
             };
         };
@@ -144,7 +151,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** Create user (audited) */
+        /** Create user (audited). 409 if the username already exists. */
         post: {
             parameters: {
                 query?: never;
@@ -167,6 +174,8 @@ export interface paths {
                         "application/json": components["schemas"]["User"];
                     };
                 };
+                409: components["responses"]["Error"];
+                422: components["responses"]["Error"];
             };
         };
         delete?: never;
@@ -197,13 +206,14 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Deleted */
+                /** @description Deleted (the user's sessions end) */
                 204: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
                 };
+                404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
         };
@@ -264,6 +274,8 @@ export interface paths {
                         "application/json": components["schemas"]["Machine"];
                     };
                 };
+                409: components["responses"]["Error"];
+                422: components["responses"]["Error"];
             };
         };
         delete?: never;
@@ -366,7 +378,7 @@ export interface paths {
         };
         options?: never;
         head?: never;
-        /** Rename machine (audited) */
+        /** Rename machine (audited). 409 if the name is taken. */
         patch: {
             parameters: {
                 query?: never;
@@ -387,8 +399,12 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Machine"];
+                    };
                 };
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
             };
         };
         trace?: never;
@@ -402,7 +418,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Declare the sensor is now mounted on this machine (audited). Data is attributed to it. */
+        /** Declare the sensor is now mounted on this machine (audited). Data is attributed to it. 409 while any baseline is collecting. */
         post: {
             parameters: {
                 query?: never;
@@ -414,13 +430,16 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Activated */
+                /** @description Activated; the body is the machine */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Machine"];
+                    };
                 };
+                404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
         };
@@ -582,14 +601,17 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Updated */
+                /** @description Updated; the body is the stored config */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["SensorConfig"];
+                    };
                 };
                 409: components["responses"]["Error"];
+                422: components["responses"]["Error"];
             };
         };
         post?: never;
@@ -820,7 +842,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Download raw capture of an event as CSV. Time basis = start_seq / sample_rate; response header X-Time-Synced tells if wall time is trustworthy. Columns TBD. */
+        /** Download raw capture of an event as CSV. Time basis = start_seq / sample_rate; response header X-Time-Synced tells if wall time is trustworthy. Columns TBD. 404 when the event has no raw capture, 501 (not_implemented) while the capture format is undefined. */
         get: {
             parameters: {
                 query?: never;
@@ -843,6 +865,7 @@ export interface paths {
                     };
                 };
                 404: components["responses"]["Error"];
+                501: components["responses"]["Error"];
             };
         };
         put?: never;
@@ -884,6 +907,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                404: components["responses"]["Error"];
             };
         };
         delete?: never;
@@ -920,8 +944,15 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            baseline_id?: number;
+                            /** @enum {string} */
+                            state?: "collecting";
+                        };
+                    };
                 };
+                404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
         };
@@ -942,7 +973,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Stop and build baseline, or cancel (audited) */
+        /**
+         * Stop and build baseline, or cancel (audited). 409 if no baseline is collecting. 503 (baseline_unavailable) if the
+         *     baseline cannot be built right now; the baseline then stays collecting. The body is the resulting BaselineStatus.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -960,13 +994,18 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Stopped */
+                /** @description Stopped (or cancelled) */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["BaselineStatus"];
+                    };
                 };
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                503: components["responses"]["Error"];
             };
         };
         delete?: never;
@@ -1047,7 +1086,7 @@ export interface paths {
                 };
             };
         };
-        /** Update detector settings (audited) */
+        /** Update detector settings (audited). The body is the stored settings (model_* read-only, taken from the loaded model). */
         put: {
             parameters: {
                 query?: never;
@@ -1068,8 +1107,12 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["DetectorSettings"];
+                    };
                 };
+                404: components["responses"]["Error"];
+                422: components["responses"]["Error"];
             };
         };
         post?: never;
@@ -1088,7 +1131,7 @@ export interface paths {
         };
         /**
          * WebSocket upgrade for the Live screen (waveform + spectrum of the active machine).
-         *     Streams the ACTIVE machine only (frames carry machine_id). Requires session cookie (checked at upgrade). Server pushes LiveFrame messages as JSON.
+         *     Streams the ACTIVE machine only (frames carry machine_id). Requires session cookie and an allowed Origin, both checked at upgrade. Server pushes LiveFrame messages as JSON.
          *     Pause/resume is client-side. Rate and frame size TBD.
          */
         get: {
@@ -1107,7 +1150,16 @@ export interface paths {
                     };
                     content?: never;
                 };
-                401: components["responses"]["Error"];
+                /**
+                 * @description Upgrade rejected before accept, so the client sees HTTP 403 (the WebSocket is closed with code 1008).
+                 *     Used for a missing/invalid session AND for a disallowed or missing Origin. 401 is never returned on /live.
+                 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         put?: never;
@@ -1218,6 +1270,7 @@ export interface paths {
                     };
                 };
                 501: components["responses"]["Error"];
+                503: components["responses"]["Error"];
             };
         };
         put?: never;
@@ -1259,6 +1312,7 @@ export interface paths {
                     content?: never;
                 };
                 501: components["responses"]["Error"];
+                503: components["responses"]["Error"];
             };
         };
         delete?: never;
@@ -1314,11 +1368,14 @@ export interface components {
             message?: string;
         };
         LoginRequest: {
+            /** @description trimmed and lower-cased by the server */
             username: string;
             password: string;
         };
         CreateUserRequest: {
+            /** @description 3-32 characters of A-Z a-z 0-9 . _ - ; stored lower-case, unique */
             username: string;
+            /** @description stored only as an argon2id hash */
             password: string;
         };
         User: {
@@ -1328,6 +1385,7 @@ export interface components {
             created_at?: string;
         };
         CreateMachineRequest: {
+            /** @description trimmed; no control characters; unique */
             name: string;
         };
         Machine: {
@@ -1340,7 +1398,10 @@ export interface components {
             state?: "normal" | "watch" | "anomaly" | "no_data";
             /** @description sensor currently mounted on this machine */
             active?: boolean;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description null = no data yet
+             */
             last_update?: string | null;
             has_baseline?: boolean;
         };
@@ -1391,7 +1452,7 @@ export interface components {
         };
         WifiConnectRequest: {
             ssid: string;
-            /** @description never logged, never returned */
+            /** @description never logged, never returned, never audited */
             password?: string;
         };
         DeviceInfo: {
@@ -1409,8 +1470,11 @@ export interface components {
              * @enum {string|null}
              */
             state?: "normal" | "watch" | "anomaly" | "no_data" | null;
-            /** Format: date-time */
-            last_update?: string;
+            /**
+             * Format: date-time
+             * @description null = no window yet or wall time not synced (the Pi has no RTC); see time_synced
+             */
+            last_update?: string | null;
             /** @description false => timestamps flagged as unsynced */
             time_synced?: boolean;
             sensor_ok?: boolean;
@@ -1418,28 +1482,36 @@ export interface components {
         };
         /** @description UI must warn: these values set the max detectable frequency; MPU6050 bandwidth is limited (about 260 Hz, check datasheet). */
         SensorConfig: {
-            /** @description TBD - allowed values confirmed on Pi */
+            /** @description accepted range (0, 1000] Hz (MPU6050 accelerometer output rate); exact allowed values confirmed on Pi */
             sample_rate_hz?: number;
             /** @enum {integer} */
             range_g?: 2 | 4 | 8 | 16;
         };
         LatestSignal: {
+            /** @description active machine; null when none is active */
+            machine_id?: number | null;
             sample_rate_hz?: number;
             /** @description TBD: x/y/z waveform + spectrum arrays */
             axes?: Record<string, never>;
         };
         FeatureWindow: {
             window_index?: number;
-            /** Format: date-time */
-            time?: string;
+            /**
+             * Format: date-time
+             * @description wall time of the window; null = time not synced / unknown (the Pi has no RTC); use time_synced
+             */
+            time?: string | null;
             time_synced?: boolean;
             /** @description keys per contracts/features.md (TBD) */
             features?: Record<string, never>;
         };
         AnomalyScore: {
             window_index?: number;
-            /** Format: date-time */
-            time?: string;
+            /**
+             * Format: date-time
+             * @description wall time of the window; null = time not synced / unknown (the Pi has no RTC)
+             */
+            time?: string | null;
             /** @enum {string} */
             detector?: "statistical" | "ml";
             score?: number;
@@ -1477,8 +1549,8 @@ export interface components {
             detector?: "statistical" | "ml";
             /** @enum {string} */
             sensitivity?: "low" | "medium" | "high";
-            /** @description TBD default */
-            consecutive_windows?: number;
+            /** @description null = detector default (TBD) */
+            consecutive_windows?: number | null;
             /** @description from manifest.json of the loaded model */
             readonly model_name?: string | null;
             readonly model_version?: string | null;
@@ -1490,7 +1562,7 @@ export interface components {
         };
     };
     responses: {
-        /** @description Error */
+        /** @description Error (403 forbidden_origin = Origin header missing or not allowed, see ADR 0004) */
         Error: {
             headers: {
                 [name: string]: unknown;

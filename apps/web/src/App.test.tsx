@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { App } from './App';
@@ -43,6 +43,18 @@ describe('authentication gate', () => {
     await userEvent.type(screen.getByLabelText('รหัสผ่าน'), 'nope');
     await userEvent.click(screen.getByRole('button', { name: 'เข้าสู่ระบบ' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+  });
+
+  it('shows a wait hint when a lockout answers 401, and the rate-limit text with Retry-After on 429', async () => {
+    const h = setup();
+    h.setRateLimit(20);
+    await userEvent.type(await screen.findByLabelText('ชื่อผู้ใช้'), DEMO_USER);
+    await userEvent.type(screen.getByLabelText('รหัสผ่าน'), DEMO_PASSWORD);
+    await userEvent.click(screen.getByRole('button', { name: 'เข้าสู่ระบบ' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('รออีก 20 วินาที');
+    h.setRateLimit(null);
+    await userEvent.click(screen.getByRole('button', { name: 'เข้าสู่ระบบ' }));
+    expect(await screen.findByText('เครื่องจักรทั้งหมดของอุปกรณ์นี้')).toBeInTheDocument();
   });
 
   it('logs in, leaves nothing in web storage, and logs out again', async () => {
@@ -162,7 +174,10 @@ describe('machine tabs', () => {
   it('baseline: ML detector shows the active model name and version', async () => {
     setup('normal', '#/m/1/baseline');
     await login();
-    await userEvent.click(await screen.findByRole('button', { name: 'ML' }));
+    // The chip is rendered disabled until the detector settings arrive; clicking it earlier is a silent no-op.
+    const ml = await screen.findByRole('button', { name: 'ML' });
+    await waitFor(() => expect(ml).toBeEnabled());
+    await userEvent.click(ml);
     expect(await screen.findByText('โมเดลที่ใช้งาน: model.onnx · version 0.1.0')).toBeInTheDocument();
   });
 

@@ -27,11 +27,22 @@ describe('mock auth', () => {
     }
   });
 
-  it('rejects wrong credentials with 401 and locks out with 429 after repeated failures', async () => {
+  it('rejects wrong credentials with 401 and keeps answering 401 (never 429) during lockout', async () => {
     const { api } = createMockApi();
     expect((await errorOf(api.login('demo', 'wrong'))).status).toBe(401);
     for (let i = 0; i < 4; i++) await errorOf(api.login('demo', 'wrong'));
-    expect((await errorOf(api.login(DEMO_USER, DEMO_PASSWORD))).status).toBe(429);
+    const locked = await errorOf(api.login(DEMO_USER, DEMO_PASSWORD));
+    expect(locked.status).toBe(401);
+    expect(locked.retryAfterSec).toBeUndefined();
+  });
+
+  it('answers 429 with Retry-After only for the per-IP rate limit', async () => {
+    const h = createMockApi();
+    h.setRateLimit(30);
+    const e = await errorOf(h.api.login(DEMO_USER, DEMO_PASSWORD));
+    expect([e.status, e.code, e.retryAfterSec]).toEqual([429, 'rate_limited', 30]);
+    h.setRateLimit(null);
+    await h.api.login(DEMO_USER, DEMO_PASSWORD);
   });
 
   it('logs in and out', async () => {

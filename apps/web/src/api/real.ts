@@ -1,7 +1,14 @@
 import { ApiError, type ApiClient, type LiveSource } from './client';
+import { FORBIDDEN_ORIGIN_TEXT } from '../lib/errors';
 import type { LiveFrame, Machine, MachineOverview, LatestSignal, ModelInfo } from './types';
 
 const BASE = '/api/v1';
+
+/** Retry-After as delta-seconds (the API sends seconds, not an HTTP date); anything else is ignored. */
+function retryAfterOf(res: Response): number | undefined {
+  const raw = res.headers.get('Retry-After')?.trim();
+  return raw !== undefined && /^\d+$/.test(raw) ? Number(raw) : undefined;
+}
 
 /**
  * Real client. Authentication is the httpOnly session cookie set by the API
@@ -29,7 +36,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     } catch {
       /* body is not JSON */
     }
-    throw new ApiError('http', res.status, message, code);
+    if (res.status === 403 && code === 'forbidden_origin') message = FORBIDDEN_ORIGIN_TEXT;
+    throw new ApiError('http', res.status, message, code, retryAfterOf(res));
   }
   if (res.status === 204) return undefined as T;
   const text = await res.text();
@@ -68,7 +76,15 @@ export const realApi: ApiClient = {
     } catch {
       throw new ApiError('network', 0, 'ติดต่ออุปกรณ์ไม่ได้');
     }
-    if (!res.ok) throw new ApiError('http', res.status, `ดาวน์โหลดไม่สำเร็จ (${res.status})`);
+    if (!res.ok) {
+      const msg =
+        res.status === 403
+          ? FORBIDDEN_ORIGIN_TEXT
+          : res.status === 404
+            ? 'เหตุการณ์นี้ไม่มีข้อมูล raw'
+            : `ดาวน์โหลดไม่สำเร็จ (${res.status})`;
+      throw new ApiError('http', res.status, msg);
+    }
     return {
       csv: await res.text(),
       filename: `event-${eventId}-raw.csv`,
