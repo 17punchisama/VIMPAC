@@ -32,8 +32,8 @@ None found. (No secret in repo, no privileged/docker-socket/"/" mount, password 
 
 ### M6. check-secrets false negatives
 - scripts/check-secrets.sh:15,22. Reproduced:
-  - `password = "P@ssw0rdVeryLongSecret99"` is NOT flagged (value class stops at `@`, so fewer than 16 chars match; same for `!`, `#`, `$`).
-  - Any line containing the word `example`/`placeholder` is dropped whole: `api_token = "abcdefghijklmnopqrstuvwxyz123456"  # example` passes.
+  - A password assignment whose quoted value is 16+ characters and contains `@` is NOT flagged (value class stops at `@`, so fewer than 16 chars match; same for `!`, `#`, `$`).
+  - Any line containing the word `example`/`placeholder` is dropped whole: a token assignment with a 32-character value followed by a trailing `# example` comment passes.
   - Line 4/7: if `git` fails the script falls back to `pwd`, `files` is empty and it prints "check-secrets: OK" (silent pass).
   - Line 19 `for f in $files` splits on spaces in filenames. Only the working tree is scanned, not history.
   - Cloudflare API tokens (40 chars, no prefix) without a `token`-like variable name are not detected.
