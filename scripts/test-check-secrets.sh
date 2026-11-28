@@ -55,6 +55,18 @@ d=$(newrepo); mkdir -p "$d/docs/reviews"; printf '%s%s = "%s"\n' "$w1" "$w2" "$r
 SECRET_FRAGMENT="$rv"; expect "docs/reviews secret flagged" 1 "$d"
 SECRET_FRAGMENT='@@never@@'
 
+# apps/web/node_modules and apps/web/dist are skipped (dashboard request), but only exactly there
+for sk in apps/web/node_modules/pkg apps/web/dist; do
+  d=$(newrepo); mkdir -p "$d/$sk"; printf '%s%s = "Abcdefgh!ijklmnop12"
+' "$w1" "$w2" > "$d/$sk/x.js"
+  expect "skipped dir $sk" 0 "$d"
+done
+for ns in apps/web/src apps/api/dist dist node_modules/pkg; do
+  d=$(newrepo); mkdir -p "$d/$ns"; printf '%s%s = "Abcdefgh!ijklmnop12"
+' "$w1" "$w2" > "$d/$ns/x.js"
+  expect "still scanned $ns" 1 "$d"
+done
+
 # clean repo passes; tracked .env fails
 d=$(newrepo); echo 'hello' > "$d/a.txt"; expect "clean" 0 "$d"
 d=$(newrepo); echo 'DEVICE_ID=x' > "$d/.env"; git -C "$d" add -f .env; expect "tracked .env" 1 "$d"
