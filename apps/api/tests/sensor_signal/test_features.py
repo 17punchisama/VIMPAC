@@ -52,10 +52,9 @@ def test_hann_values():
     np.testing.assert_allclose(ws[0], 0.0, atol=1e-15)
     np.testing.assert_allclose(ws, ws[::-1], atol=1e-12)
     assert not np.allclose(w, ws)
-    from scipy.signal import get_window  # cross-check against scipy (test-time only)
-
-    np.testing.assert_allclose(hann(64), get_window("hann", 64), atol=1e-12)
-    np.testing.assert_allclose(hann(64, True), get_window("hann", 64, fftbins=False), atol=1e-12)
+    k = np.arange(64)  # closed-form cross-check
+    np.testing.assert_allclose(hann(64), np.sin(np.pi * k / 64) ** 2, atol=1e-12)
+    np.testing.assert_allclose(hann(64, True), np.sin(np.pi * k / 63) ** 2, atol=1e-12)
 
 
 def test_remove_dc():
@@ -146,6 +145,11 @@ def test_incomplete_window_flagged_and_refused_for_model():
     assert fv.complete is False and fv.model_eligible is False
     with pytest.raises(IncompleteWindowError):
         fv.to_model_input()
+    with pytest.raises(IncompleteWindowError):
+        fv.values
+    with pytest.raises(IncompleteWindowError):
+        fv.as_dict()
+    assert fv.diagnostic_values.shape == (27,)
     ok = extract_features(win(np.stack([tone(0.1, 10)] * 3)), params())
     assert ok.to_model_input().shape == (27,)
 
@@ -219,3 +223,19 @@ def test_feature_vector_is_frozen():
     fv = extract_features(win(np.stack([tone(0.1, 10)] * 3)), params())
     with pytest.raises(dataclasses.FrozenInstanceError):
         fv.complete = False  # type: ignore[misc]
+
+
+def test_alias_risk_warning_and_limits():
+    from app.sensor.limits import alias_risk
+
+    assert alias_risk(200.0, 0) is True  # bandwidth 260 Hz > Nyquist 100 Hz
+    assert alias_risk(1000.0, 0) is False
+    assert alias_risk(100.0, 3) is False  # 44 Hz < 50 Hz
+    # 150 Hz tone sampled at 200 Hz appears at 50 Hz: only the warning tells the user it may be folded
+    t = np.arange(512)
+    w = win(np.stack([np.sin(2 * np.pi * 150.0 * t / 200.0)] * 3), fs=200.0)
+    p = params(band_edges_hz=(0.0, 50.0, 100.0))
+    fv = extract_features(w, p, reliable_max_hz=usable_max_frequency_hz(200.0, 0), alias_risk=True)
+    assert fv.as_dict()["x_dominant_frequency"] == pytest.approx(50.0, abs=0.4)
+    assert fv.alias_risk and any("aliasing" in m for m in fv.warnings)
+    assert not extract_features(w, p).alias_risk

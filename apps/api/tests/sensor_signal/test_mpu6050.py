@@ -150,3 +150,54 @@ def test_context_manager_opens_and_closes():
     with src:
         assert bus.regs[r.REG_FIFO_EN] == r.FIFO_EN_ACCEL
     assert bus.regs[r.REG_FIFO_EN] == 0
+
+
+def test_pipeline_i2c_source_to_features_across_overflow():
+    from app.analysis import FeatureParams, IncompleteWindowError, QualityTracker, WindowSpec, Windower
+    from app.analysis import extract_features
+
+    src, bus, _ = make(sample_rate_hz=1000.0, accel_range_g=4, dlpf_cfg=0)
+    src.open()
+    q = QualityTracker(1000.0)
+    w = Windower(WindowSpec(64, 0), 1000.0, quality=q)
+    params = FeatureParams(band_edges_hz=(0.0, 100.0, 260.0), kurtosis_definition="pearson")
+
+    def tone(n, start):
+        t = np.arange(start, start + n)
+        x = 0.1 * 8192 * np.sin(2 * np.pi * 125.0 * t / 1000.0)
+        z = x + 8192  # 1 g offset
+        return np.stack([x, x, z], axis=1).round().astype(np.int16)
+
+    feats = []
+
+    def drain():
+        while True:
+            blk = src.read_block()
+            if len(blk) == 0 and not blk.unknown_loss_before:
+                return
+            feats.extend(extract_features(win, params) for win in w.push(blk))
+            if blk.unknown_loss_before:
+                return
+
+    bus.feed_raw(tone(130, 0))
+    drain()
+    bus.feed_raw(tone(200, 130))  # > 170 samples: FIFO overflows, stream misaligned
+    drain()
+    bus.feed_raw(tone(140, 0))
+    drain()
+
+    assert [(f.session_id, f.window_index, f.complete) for f in feats] == [
+        (0, 0, True), (0, 1, True), (0, 2, False), (1, 0, True), (1, 1, True)
+    ]
+    closing = feats[2]
+    assert closing.unknown_loss and closing.t_start_s == pytest.approx(128 / 1000.0)
+    with pytest.raises(IncompleteWindowError):
+        closing.to_model_input()
+    for f in (feats[0], feats[1], feats[3], feats[4]):
+        d = f.as_dict()
+        assert d["x_dominant_frequency"] == pytest.approx(125.0, abs=1000 / 64)
+        assert d["x_rms"] == pytest.approx(0.1 / np.sqrt(2), rel=0.02)
+        assert np.all(np.isfinite(f.to_model_input()))
+    assert feats[3].t_start_s == 0.0  # new session restarts the timeline
+    s = q.snapshot()
+    assert s.overflow_events == 1 and s.session_breaks == 1 and s.incomplete_windows == 1

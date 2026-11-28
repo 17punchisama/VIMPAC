@@ -59,7 +59,7 @@ def feature_order(params: FeatureParams) -> list[str]:
 @dataclass(frozen=True)
 class FeatureVector:
     names: tuple[str, ...]
-    values: np.ndarray  # float64, same order as names
+    _values: np.ndarray  # float64, same order as names; access via .values / .diagnostic_values
     window_index: int
     session_id: int
     t_start_s: float
@@ -67,7 +67,22 @@ class FeatureVector:
     complete: bool
     # Highest frequency that can be trusted (min(Nyquist, sensor bandwidth)); never extended.
     reliable_max_hz: float | None = None
+    alias_risk: bool = False
+    unknown_loss: bool = False
     warnings: tuple[str, ...] = field(default_factory=tuple)
+
+    @property
+    def values(self) -> np.ndarray:
+        """Feature values of a COMPLETE window. Incomplete windows are computed from zero-filled data, so
+        their numbers are not measurements: reading them here raises. Use ``diagnostic_values`` explicitly."""
+        if not self.complete:
+            raise IncompleteWindowError("values of an incomplete window are not usable; see diagnostic_values")
+        return self._values
+
+    @property
+    def diagnostic_values(self) -> np.ndarray:
+        """Values regardless of completeness. Never show these as measurements or feed them to a model."""
+        return self._values
 
     @property
     def model_eligible(self) -> bool:
@@ -76,7 +91,7 @@ class FeatureVector:
     def to_model_input(self) -> np.ndarray:
         if not self.complete:
             raise IncompleteWindowError("incomplete window must not reach the model or baseline")
-        return self.values
+        return self._values
 
     def as_dict(self) -> dict[str, float]:
         return dict(zip(self.names, (float(v) for v in self.values)))
@@ -91,11 +106,15 @@ def _kurtosis(x: np.ndarray, definition: str, degenerate: float) -> float:
 
 
 def extract_features(
-    window: Window, params: FeatureParams, reliable_max_hz: float | None = None
+    window: Window,
+    params: FeatureParams,
+    reliable_max_hz: float | None = None,
+    alias_risk: bool = False,
 ) -> FeatureVector:
     """Features for one window. Incomplete windows are still computed (for display) but flagged and refused
     by ``to_model_input``. ``reliable_max_hz`` (see sensor.limits.usable_max_frequency_hz) only adds warnings;
-    it never changes values."""
+    it never changes values. ``alias_risk`` (see sensor.limits.alias_risk) adds a warning that content above
+    Nyquist may be folded into any bin."""
     fs = window.sample_rate_hz
     nyquist = fs / 2.0
     if params.band_edges_hz[-1] > nyquist:
@@ -124,16 +143,23 @@ def extract_features(
         values.extend([rms, peak, crest, kurt, dom, *bands])
         if reliable_max_hz is not None and dom > reliable_max_hz:
             warnings.append(f"{AXES[ax]}_dominant_frequency above reliable range {reliable_max_hz} Hz")
+    if alias_risk:
+        warnings.append(
+            f"aliasing possible: sensor bandwidth exceeds Nyquist ({nyquist} Hz); folded content may appear "
+            "in any bin"
+        )
     if reliable_max_hz is not None and edges[-1] > reliable_max_hz:
         warnings.append(f"band edges extend above reliable range {reliable_max_hz} Hz")
     return FeatureVector(
         names=tuple(feature_order(params)),
-        values=np.asarray(values, dtype=np.float64),
+        _values=np.asarray(values, dtype=np.float64),
         window_index=window.window_index,
         session_id=window.session_id,
         t_start_s=window.t_start_s,
         time_synced=window.time_synced,
         complete=window.complete,
         reliable_max_hz=reliable_max_hz,
+        alias_risk=alias_risk,
+        unknown_loss=window.unknown_loss,
         warnings=tuple(warnings),
     )
