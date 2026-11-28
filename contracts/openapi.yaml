@@ -8,6 +8,9 @@ info:
     ทุก endpoint ต้องมี rate limit; คำสั่งที่มีผลต่อเครื่องต้องเขียน audit_log
     Pi 1 ตัวมีเซ็นเซอร์ 1 ตัว ย้ายไปติดทีละเครื่องจักร; หน้ารวม = รายการ /machines ของ Pi ตัวนี้
     ข้อมูลต่อเครื่องจักรอยู่ใต้ /machines/{machineId}/... — ดู docs/decisions/0002-machines-per-device.md
+    Origin check (ADR 0004): request ที่เปลี่ยนสถานะ (POST/PUT/PATCH/DELETE ทุก endpoint รวม /auth/login) และ WebSocket upgrade ของ /live
+    ต้องมี header Origin ที่ตรงแบบ exact match กับรายการ origin ที่ตั้งไว้ (env VIMPAC_ALLOWED_ORIGINS; ไม่มี wildcard ไม่รับ subdomain พี่น้อง)
+    Origin ไม่ตรง หรือ ไม่มี header Origin => 403 code `forbidden_origin` (ไม่มี CSRF token)
 servers:
   - url: /api/v1
 security:
@@ -382,11 +385,14 @@ paths:
       tags: [sensors]
       summary: |
         WebSocket upgrade for the Live screen (waveform + spectrum of the active machine).
-        Streams the ACTIVE machine only (frames carry machine_id). Requires session cookie (checked at upgrade). Server pushes LiveFrame messages as JSON.
+        Streams the ACTIVE machine only (frames carry machine_id). Requires session cookie and an allowed Origin, both checked at upgrade. Server pushes LiveFrame messages as JSON.
         Pause/resume is client-side. Rate and frame size TBD.
       responses:
         '101': {description: Switching Protocols}
-        '401': {$ref: '#/components/responses/Error'}
+        '403':
+          description: |
+            Upgrade rejected before accept, so the client sees HTTP 403 (the WebSocket is closed with code 1008).
+            Used for a missing/invalid session AND for a disallowed or missing Origin. 401 is never returned on /live.
   /models/active:
     get:
       tags: [detector]
@@ -459,9 +465,13 @@ components:
       type: apiKey
       in: cookie
       name: vimpac_session
+      description: |
+        Cookie attributes: HttpOnly, Secure, SameSite=Strict, Path=/ (ADR 0004). Secure may be switched off only for local
+        plain-HTTP development (env VIMPAC_COOKIE_SECURE=false). State-changing requests and the /live upgrade are
+        rejected with 403 `forbidden_origin` when Origin is missing or not in the allowed list.
   responses:
     Error:
-      description: Error
+      description: "Error (403 forbidden_origin = Origin header missing or not allowed, see ADR 0004)"
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
