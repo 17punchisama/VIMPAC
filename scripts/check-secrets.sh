@@ -36,8 +36,8 @@ pat3='(cloudflare|cf_)[^[:cntrl:]]*[^A-Za-z0-9_-][A-Za-z0-9_-]{40}([^A-Za-z0-9_-
 ignore='(CHANGE_ME|placeholder|example|<[^>]+>|\$\{|[:=][[:space:]]*["'"'"']?[A-Za-z_][A-Za-z0-9_.]*\()'
 
 while IFS= read -r -d '' f; do
-  # docs/reviews/ holds read-only reviewer reports that quote fake false-negative examples.
-  case "$f" in scripts/check-secrets.sh|.env.example|docs/reviews/*) continue ;; esac
+  # docs/reviews/ is scanned on purpose: reports must describe secrets, never quote them.
+  case "$f" in scripts/check-secrets.sh|.env.example) continue ;; esac
   [ -f "$f" ] || continue
   hits=$(grep -InEio -- "$pat1" "$f" | grep -vEi -- "$ignore")
   if [ -n "$hits" ]; then

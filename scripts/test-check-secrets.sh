@@ -49,6 +49,12 @@ rm -rf "$nd"
 d=$(newrepo); printf 'cloud%s key: %s%s
 ' flare Abcdefghijklmnopqrstuvwxyz '0123456789ABCD' > "$d/notes.txt"; expect "cf 40 char" 1 "$d"
 
+# docs/reviews/ is not exempt: a secret pasted into a report must be flagged
+rv='Abcdefgh!ijklmn''op12'
+d=$(newrepo); mkdir -p "$d/docs/reviews"; printf '%s%s = "%s"\n' "$w1" "$w2" "$rv" > "$d/docs/reviews/r.md"
+SECRET_FRAGMENT="$rv"; expect "docs/reviews secret flagged" 1 "$d"
+SECRET_FRAGMENT='@@never@@'
+
 # clean repo passes; tracked .env fails
 d=$(newrepo); echo 'hello' > "$d/a.txt"; expect "clean" 0 "$d"
 d=$(newrepo); echo 'DEVICE_ID=x' > "$d/.env"; git -C "$d" add -f .env; expect "tracked .env" 1 "$d"
