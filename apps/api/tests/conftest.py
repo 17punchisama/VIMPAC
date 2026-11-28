@@ -63,3 +63,17 @@ def logged_in(app_client, db) -> TestClient:
     r = app_client.post(f"{API}/auth/login", json={"username": "alice", "password": PASSWORD})
     assert r.status_code == 200
     return app_client
+
+
+@pytest.fixture
+def web_dir(tmp_path: Path) -> Path:
+    """A fake Vite build: index.html + hashed assets, plus a secret file OUTSIDE the web dir."""
+    root = tmp_path / "web"
+    (root / "assets").mkdir(parents=True)
+    (root / "index.html").write_text("<!doctype html><title>VIMPAC</title>", encoding="utf-8")
+    (root / "assets" / "index-ABC123.js").write_text("console.log(1)", encoding="utf-8")
+    (root / "assets" / "index-ABC123.css").write_text("body{margin:0}", encoding="utf-8")
+    (root / ".vite").mkdir()
+    (root / ".vite" / "manifest.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "secret.txt").write_text("outside-marker-content", encoding="utf-8")
+    return root

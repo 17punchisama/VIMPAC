@@ -7,9 +7,13 @@ from fastapi.routing import APIRoute
 from starlette.websockets import WebSocketDisconnect
 
 from app.manage import create_user
+from app.web_static import STATIC_ROUTE_PATH
 from tests.conftest import API, PASSWORD
 
 PUBLIC = {("POST", f"{API}/auth/login"), ("GET", f"{API}/health")}
+# Reviewed allowlist of unauthenticated routes besides PUBLIC: only the static dashboard catch-all (the login screen
+# must load without a session; the bundle holds no data). Anything else answering without a cookie fails below.
+STATIC_ALLOWLIST = {STATIC_ROUTE_PATH}
 
 
 def test_health_is_public_and_matches_contract(app_client):
@@ -17,20 +21,32 @@ def test_health_is_public_and_matches_contract(app_client):
     assert r.status_code == 200 and r.json() == {"status": "ok"}
 
 
-def test_every_http_route_requires_auth_except_login_and_health(app_client):
+def test_every_http_route_requires_auth_except_allowlist(make_client, web_dir):
+    # static serving is ON here so the catch-all is part of app.routes
+    client = make_client(web_dir=str(web_dir))
     checked = 0
-    for route in app_client.app.routes:
+    static_seen = set()
+    for route in client.app.routes:
         if not isinstance(route, APIRoute):
+            continue
+        if route.path in STATIC_ALLOWLIST:
+            static_seen.add(route.path)
             continue
         path = re.sub(r"\{[^}]+\}", "1", route.path)
         for method in route.methods - {"HEAD", "OPTIONS"}:
             if (method, path) in PUBLIC:
                 continue
-            r = app_client.request(method, path, json={} if method in {"POST", "PUT", "PATCH"} else None)
+            r = client.request(method, path, json={} if method in {"POST", "PUT", "PATCH"} else None)
             assert r.status_code == 401, (method, path, r.status_code)
             assert r.json()["code"] == "unauthorized"
             checked += 1
     assert checked >= 25
+    assert static_seen == STATIC_ALLOWLIST  # the allowlist entry really exists (no stale allowlist)
+
+
+def test_static_off_leaves_no_unauthenticated_extra_route(app_client):
+    # without VIMPAC_WEB_DIR the catch-all is not registered at all
+    assert all(getattr(r, "path", None) != STATIC_ROUTE_PATH for r in app_client.app.routes)
 
 
 def test_docs_and_openapi_not_exposed(app_client):

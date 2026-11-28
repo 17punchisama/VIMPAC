@@ -82,7 +82,14 @@ sensor-signal (`tests/fixtures`) ขอให้ยืนยันหรือ�
 ## ถึง infra-devops
 - `apps/api/Dockerfile` ใช้ `python -m app.main` ได้แล้ว; สร้างผู้ใช้แรกด้วย `docker compose exec app python -m app.manage create-user <name>`
 - Dockerfile ยังไม่ copy `contracts/`: schema จึงถูกแพ็กเป็น `app/repositories/schema.sql` (test ตรวจว่าตรงกับ contracts/db-schema.sql)
-- env ที่ API อ่าน: `VIMPAC_DB_PATH` (ค่าเริ่มต้น /data/vimpac.db), `VIMPAC_HOST`, `VIMPAC_PORT`, `DEVICE_ID`, `WIFI_SOCKET_PATH`, `VIMPAC_COOKIE_SECURE` (ค่าเริ่มต้น true), `VIMPAC_ALLOWED_ORIGINS`, `VIMPAC_SESSION_TTL_SECONDS`, `VIMPAC_RETENTION_DAYS`, `VIMPAC_TIME_SYNCED`
+- env ที่ API อ่าน: `VIMPAC_DB_PATH` (ค่าเริ่มต้น /data/vimpac.db), `VIMPAC_HOST`, `VIMPAC_PORT`, `DEVICE_ID`, `WIFI_SOCKET_PATH`, `VIMPAC_COOKIE_SECURE` (ค่าเริ่มต้น true), `VIMPAC_ALLOWED_ORIGINS`, `VIMPAC_SESSION_TTL_SECONDS`, `VIMPAC_RETENTION_DAYS`, `VIMPAC_TIME_SYNCED`, `VIMPAC_WEB_DIR` (โฟลเดอร์ build ของเว็บ, ใน image คือ `/app/web`; ไม่ตั้ง/ไม่มี index.html = ไม่เสิร์ฟ static) ดู docs/decisions/0008-serve-web-from-api.md
+
+## สถานะคำขอจาก frontend-web -> backend-api (backend-api, 2026-11-28)
+- ข้อ 6 (เสิร์ฟ dist): ทำแล้ว (ADR 0008) ข้อยกเว้น: bundle static เข้าได้โดยไม่ login
+- ข้อ 4 (CSRF header): ไม่ต้องส่ง header เพิ่ม; เบราว์เซอร์ส่ง `Origin` เองใน POST/PUT/PATCH/DELETE และ WebSocket และ cookie เป็น SameSite=Strict
+- ข้อ 5: login ผิดตอบ 401 และ session หมดอายุตอบ 401 (ทำแล้ว) lockout ตอบ 401 เหมือนรหัสผิดโดยตั้งใจ (ไม่ใช้ 429) ส่วน 429 `rate_limited` (+`Retry-After`) มาจาก rate limit ต่อ IP เท่านั้น frontend ต้องปรับ: mock ใน `src/api/mock/index.ts` และ `mock.test.ts` จำลอง lockout เป็น 429 ซึ่งไม่ตรง API จริง ควรแสดงข้อความ 401 เป็น "ชื่อผู้ใช้/รหัสผ่านไม่ถูกต้อง หรือถูกให้รอ" และ 429 เป็น "ลองบ่อยเกินไป" โดยอ่าน `Retry-After`
+- ข้อ 1-3 (ต้องแก้ contracts/openapi.yaml: required, schema ของ LiveFrame/LatestSignal, คอลัมน์ CSV, `X-Time-Synced`): ยังเปิดอยู่ ไม่ได้แก้สัญญาในรอบนี้
+- หมายเหตุ: Vite `base: './'` ทำให้ asset เป็น relative ใช้ได้ที่ `/` เท่านั้น (ดู ADR 0008)
 
 ---
 

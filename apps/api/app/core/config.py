@@ -55,6 +55,7 @@ class Settings:
     default_sample_rate_hz: float = 500.0
     default_range_g: int = 4
     wifi_socket_path: str = "/run/vimpac/wifi.sock"
+    web_dir: str = ""  # built dashboard (VIMPAC_WEB_DIR, /app/web in the image); empty/no index.html = static off
     time_synced: bool = False  # conservative: unsynced until a trusted source says otherwise
 
     def effective_allowed_origins(self) -> tuple[str, ...]:
@@ -95,5 +96,6 @@ class Settings:
             retention_days=i("VIMPAC_RETENTION_DAYS", d.retention_days),
             raw_capture_max_count=i("VIMPAC_RAW_CAPTURE_MAX_COUNT", d.raw_capture_max_count),
             wifi_socket_path=e.get("WIFI_SOCKET_PATH", d.wifi_socket_path),
+            web_dir=e.get("VIMPAC_WEB_DIR", d.web_dir),
             time_synced=_bool(e.get("VIMPAC_TIME_SYNCED"), d.time_synced),
         )
