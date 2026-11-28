@@ -11,11 +11,13 @@
 - `pytest` และ `httpx` (dev only): ใช้รัน tests (`TestClient` ต้องใช้ httpx) ควรแยก `requirements-dev.txt` ไม่ให้ลงใน image
 - formatter/linter ตาม Makefile ยังไม่กำหนด (ruff?)
 
-### R2. ADR 0004 (CSRF/cookie) ยังไม่ตัดสิน
-โค้ดใช้ค่าเริ่มต้นที่ง่ายที่สุดและปลอดภัยพอ โดยมี `TODO(ADR 0004)` ใน `app/api/routes/auth.py` และ `app/core/config.py`:
-cookie `HttpOnly` + `SameSite=Strict`, `Secure` เปิดด้วย env `VIMPAC_COOKIE_SECURE` (ค่าเริ่มต้นปิด เพราะทางเข้า LAN เป็น HTTP)
-ยังไม่มี: การตรวจ Origin/Host ของ POST/PUT/PATCH/DELETE และ WebSocket upgrade, CSRF token
-ต้องตัดสินก่อนเปิดผ่าน tunnel จริง
+### R2. ADR 0004 (ตัดสินแล้ว: ทางเลือก 1) implement แล้ว
+- cookie `HttpOnly` + `SameSite=Strict` + `Secure` (เปิดเป็นค่าเริ่มต้น; ปิดได้ด้วย `VIMPAC_COOKIE_SECURE=false` เฉพาะ dev ผ่าน http)
+- POST/PUT/PATCH/DELETE ทุก endpoint (รวม `/auth/login`) และ `/live` ตรวจ Origin แบบ exact match กับ `VIMPAC_ALLOWED_ORIGINS` (คั่นด้วย comma, เช่น `https://name.vimpac.site,http://vimpac.local`; ห้าม wildcard, ค่าที่ผิดรูปแบบทำให้ app ไม่ start) ถ้าไม่ตั้งแต่มี `DEVICE_ID` จะใช้ `https://<DEVICE_ID>.vimpac.site` ถ้าไม่มีทั้งคู่ จะปฏิเสธทุก request ที่เปลี่ยนสถานะ (fail closed) และ log warning ตอน start
+- ไม่มี header Origin: ปฏิเสธ 403 `forbidden_origin` (กฎที่ปลอดภัยกว่า) เพราะเบราว์เซอร์ส่ง Origin เสมอใน POST/PUT/PATCH/DELETE ข้ามไซต์และ WebSocket ส่วน client ที่ไม่ใช่เบราว์เซอร์ (curl, สคริปต์) ต้องส่ง `Origin: <origin ที่อนุญาต>` เอง; GET/HEAD ไม่ตรวจ
+- `/live` ปฏิเสธก่อน accept (close code 1008) จึงเห็นเป็น HTTP 403 ทั้งกรณี Origin ผิดและไม่มี session
+- เปิดผ่าน LAN แบบ http (`vimpac.local`) ต้องเพิ่ม origin นั้นใน env และตั้ง `VIMPAC_COOKIE_SECURE=false` (cookie Secure ไม่ถูกส่งผ่าน http): infra-devops ต้องใส่ค่าใน `.env` ของแต่ละเครื่อง
+- ยังไม่มี CSRF token (ทางเลือก 2)
 
 ### R3. คำถามที่ต้องการคำตอบ
 - IP ของ client เมื่ออยู่หลัง tunnel: ตอนนี้ rate limit ใช้ `request.client.host` (อาจเป็น IP ของ cloudflared ทั้งหมด จึงใช้ร่วมกัน) จะเชื่อ `CF-Connecting-IP` ไหม (ปลอมได้ถ้าเปิดพอร์ตตรง)
@@ -34,4 +36,4 @@ cookie `HttpOnly` + `SameSite=Strict`, `Secure` เปิดด้วย env `VI
 ## ถึง infra-devops
 - `apps/api/Dockerfile` ใช้ `python -m app.main` ได้แล้ว; สร้างผู้ใช้แรกด้วย `docker compose exec app python -m app.manage create-user <name>`
 - Dockerfile ยังไม่ copy `contracts/`: schema จึงถูกแพ็กเป็น `app/repositories/schema.sql` (test ตรวจว่าตรงกับ contracts/db-schema.sql)
-- env ที่ API อ่าน: `VIMPAC_DB_PATH` (ค่าเริ่มต้น /data/vimpac.db), `VIMPAC_HOST`, `VIMPAC_PORT`, `DEVICE_ID`, `WIFI_SOCKET_PATH`, `VIMPAC_COOKIE_SECURE`, `VIMPAC_SESSION_TTL_SECONDS`, `VIMPAC_RETENTION_DAYS`, `VIMPAC_TIME_SYNCED`
+- env ที่ API อ่าน: `VIMPAC_DB_PATH` (ค่าเริ่มต้น /data/vimpac.db), `VIMPAC_HOST`, `VIMPAC_PORT`, `DEVICE_ID`, `WIFI_SOCKET_PATH`, `VIMPAC_COOKIE_SECURE` (ค่าเริ่มต้น true), `VIMPAC_ALLOWED_ORIGINS`, `VIMPAC_SESSION_TTL_SECONDS`, `VIMPAC_RETENTION_DAYS`, `VIMPAC_TIME_SYNCED`

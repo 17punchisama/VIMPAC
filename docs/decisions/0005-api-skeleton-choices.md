@@ -3,7 +3,7 @@
 สถานะ: ใช้ชั่วคราว (รอผู้ใช้อนุมัติ dependency, ดู docs/requests.md R1)
 
 ## บริบท
-ต้องมี `python -m app.main` ที่ทำงานได้ โดยไม่เพิ่ม dependency นอกรายการใน docs/architecture/mvp.md และไม่ตัดสินเรื่อง CSRF (ADR 0004)
+ต้องมี `python -m app.main` ที่ทำงานได้ โดยไม่เพิ่ม dependency นอกรายการใน docs/architecture/mvp.md และเรื่อง CSRF ทำตาม ADR 0004 ทางเลือก 1 (ดู docs/requests.md R2)
 
 ## การตัดสินใจ
 - Hash รหัสผ่านด้วย `hashlib.scrypt` (stdlib) แทน argon2/bcrypt จนกว่าจะอนุมัติ library; รูปแบบ `scrypt$n$r$p$salt$hash`
