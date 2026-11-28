@@ -4,7 +4,7 @@ import { defineConfig } from 'vite';
 // Static build only: the API serves dist/ (no Node on the Pi at runtime).
 // JSX: automatic runtime comes from tsconfig (jsx: react-jsx); no React plugin dependency needed.
 export default defineConfig({
-  base: './',
+  base: '/',
   build: { outDir: 'dist', sourcemap: false, target: 'es2020' },
   server: {
     proxy: {
