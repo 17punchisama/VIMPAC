@@ -31,8 +31,12 @@ base="$here/../infrastructure/docker-compose.yml"
 over="$here/../infrastructure/docker-compose.quick-tunnel.yml"
 
 # Non-secret placeholder only to satisfy interpolation of the base file (see the override file header).
+# VIMPAC_NO_SENSOR=1 (dev/demo only, no MPU6050) adds the override that removes the I2C device mapping.
+nosensor="$here/../infrastructure/docker-compose.no-sensor.yml"
 dc() {
-  CLOUDFLARED_TUNNEL_TOKEN="$QT_PLACEHOLDER" docker compose -f "$base" -f "$over" "$@"
+  local files=(-f "$base" -f "$over")
+  [ "${VIMPAC_NO_SENSOR:-}" = "1" ] && files+=(-f "$nosensor")
+  CLOUDFLARED_TUNNEL_TOKEN="$QT_PLACEHOLDER" docker compose "${files[@]}" "$@"
 }
 
 current_url() { dc logs --no-log-prefix cloudflared-quick 2>/dev/null | extract_url; }
