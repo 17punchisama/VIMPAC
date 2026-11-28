@@ -14,6 +14,11 @@ services:
     environment:
       # Fixed host-service socket for Wi-Fi commands (contract for backend-api). Not a secret.
       - WIFI_SOCKET_PATH=/run/vimpac/wifi.sock
+      # The API trusts CF-Connecting-IP for rate limiting only when the TCP peer is inside this list. It must
+      # equal the subnet of the "vimpac" network below. Not a secret; set inline so it works without .env.
+      - VIMPAC_TRUSTED_PROXIES=10.89.77.0/24
+    networks:
+      - vimpac
     ports:
       # Loopback only: the tunnel reaches the app over the compose network (app:8000), not this port.
       # TBD(user): for LAN access (vimpac.local / IP fallback) change to "8000:8000" only after the
@@ -57,6 +62,8 @@ services:
       - TUNNEL_TOKEN=${CLOUDFLARED_TUNNEL_TOKEN:?set CLOUDFLARED_TUNNEL_TOKEN in .env (run compose with --env-file .env)}
     # Origin is http://app:8000 ONLY. For a token-run (remotely managed) tunnel the ingress rule is set
     # at provisioning time by tools/provision-device.py, not here.
+    networks:
+      - vimpac
     cap_drop:
       - ALL
     security_opt:
@@ -64,6 +71,16 @@ services:
     depends_on:
       - app
     restart: unless-stopped
+
+networks:
+  # Pinned subnet so VIMPAC_TRUSTED_PROXIES is stable. 10.89.77.0/24 is outside Docker's default pools
+  # (172.17-31.x, 192.168.x) and outside common home/router LANs (192.168.0/1.x, 10.0.0.x, 10.1.1.x).
+  # SECURITY: every container on this network is trusted to set CF-Connecting-IP. Adding a service here
+  # requires review (see infrastructure/README.md).
+  vimpac:
+    ipam:
+      config:
+        - subnet: 10.89.77.0/24
 
 volumes:
   vimpac_data:
