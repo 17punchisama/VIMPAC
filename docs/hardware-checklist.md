@@ -58,3 +58,4 @@
 | ค่า `rate_tolerance_ppm` ของ `QualityTracker` (เกณฑ์ `rate_suspect` สำหรับ sample หายแบบเงียบ) ต้องกำหนดจากความแม่นของ clock จริงและ jitter ของ host; software พิสูจน์ silent loss ไม่ได้ | TBD | [ ] |
 | DLPF_CFG ที่เลือกให้ bandwidth < sample_rate/2 (เลี่ยง alias); ถ้าไม่ใช่ `alias_risk=True` และ feature จะมี warning | ต้องเลือกค่า config | [ ] |
 | Index 0 ของ session คือ sample แรกหลังเปิด FIFO ห่างจาก epoch ที่ใช้ sync ได้ไม่เกินช่วง polling (สำคัญถ้าต้องการเวลา absolute ละเอียด) | ยังไม่ได้วัด | [ ] |
+| หลัง session แตกจาก gap ใหญ่หรือ overflow เวลา absolute ของ session ใหม่ต้องมี epoch ใหม่จากการ sync (ไม่ต่อเนื่องกับ session ก่อน) | ต้องออกแบบฝั่ง backend | [ ] |

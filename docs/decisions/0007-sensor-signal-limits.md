@@ -26,6 +26,7 @@
    นาฬิกา monotonic ของ host ใช้ได้เฉพาะวัด rate/jitter (diagnostic)
 2. sample ที่ทราบว่าหาย (replay/mock) ไม่ถูกเติมค่า: หน้าต่างที่ครอบคลุมถูก flag `complete=False` และ `to_model_input()` ปฏิเสธ
 3. FIFO overflow หรือ I2C error: จำนวนที่หายไม่ทราบและ byte stream อาจเหลื่อม reader จึง reset FIFO ทิ้งข้อมูลรอบนั้น แล้วรายงาน `unknown_loss_before` Windower ออก window ปิด session ที่ `complete=0` และ `unknown_loss=True` (ไม่ทิ้งเงียบ ๆ) แล้วเริ่ม capture session ใหม่ (window_index เริ่ม 0) ตามผู้ใช้ตัดสิน ถือว่า FIFO reset คือ "reader restart" ตามสัญญา `UNIQUE(session_id, window_index)` ยังคงเป็นจริง; `Window.session_id` เป็น ordinal ให้ backend map เป็น `capture_sessions.id` ผ่าน `clock_provider`
+3a. หลัง session แตกเพราะ known gap ใหญ่เกิน `max_gap_fill_samples` session ใหม่ไม่มีการจัดแนวเวลา absolute กับ session ก่อน (`clock_provider` ต้องให้ epoch ใหม่); Windower map source `start_index` -> index ใน session ด้วย offset (0 หลัง unknown loss, `start_index` ของ block แรกหลัง known-gap break)
 3b. sample ที่หายแบบเงียบ (ไม่มี overflow/OSError) แก้ด้วยซอฟต์แวร์ไม่ได้ มีเพียง `QualityTracker(rate_tolerance_ppm=...)` ที่ตั้ง `rate_suspect` จากอัตราเทียบเวลา host เป็นสัญญาณทางอ้อม ไม่ใช่การพิสูจน์
 4. ค่า TBD ในสัญญา (band, kurtosis, scaling, ขนาด/overlap) เป็นพารามิเตอร์ที่ตั้งชื่อชัด ดู docs/requests.md ไม่แก้สัญญา
 5. Reader เขียนเทียบ interface `I2CBus` (ลายเซ็นเดียวกับ smbus2) ทดสอบด้วย fake bus เท่านั้น พฤติกรรมของ register จริงยังไม่ได้ทดสอบ
