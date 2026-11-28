@@ -24,6 +24,11 @@ def legacy_scrypt_hash(password: str) -> str:
     return f"scrypt${n}${r}${p}${b64(salt)}${b64(dk)}"
 
 
+def login(client):
+    body = {"username": "alice", "password": PASSWORD}
+    return client.post(f"{API}/auth/login", json=body)
+
+
 def test_new_hashes_are_argon2id_with_prefix():
     h = hash_password("a long enough pass")
     assert h.startswith("$argon2id$") and "a long enough pass" not in h
@@ -46,11 +51,11 @@ def test_login_upgrades_scrypt_hash_to_argon2(app_client, db):
     with db.transaction() as conn:
         users_repo.create_user(conn, "alice", legacy_scrypt_hash(PASSWORD))
     c = TestClient(app_client.app, headers={"Origin": ORIGIN})
-    assert c.post(f"{API}/auth/login", json={"username": "alice", "password": PASSWORD}).status_code == 200
+    assert login(c).status_code == 200
     with db.read() as conn:
         stored = users_repo.get_by_username(conn, "alice")["password_hash"]
     assert stored.startswith("$argon2id$") and verify_password(PASSWORD, stored)
-    assert c.post(f"{API}/auth/login", json={"username": "alice", "password": PASSWORD}).status_code == 200
+    assert login(c).status_code == 200
 
 
 def test_failed_login_does_not_rehash(app_client, db):
