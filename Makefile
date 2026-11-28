@@ -7,6 +7,7 @@ dev:
 # Runs only the tools/ tests for now (stdlib unittest, no new dependency).
 test:
 	python -m unittest discover -s tools -p "test_*.py"
+	bash scripts/test-check-secrets.sh
 	@echo "note: apps/api tests do not exist yet"
 
 lint:
