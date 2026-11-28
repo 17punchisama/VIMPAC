@@ -43,13 +43,38 @@ def test_empty_config_trusts_nobody():
 
 
 def test_ipv6_peer_and_header():
-    assert resolve_client_ip("fd00:1::5", ["2001:db8::1"], PROXY_NET) == "2001:db8::1"
-    assert resolve_client_ip("fd00:2::5", ["2001:db8::1"], PROXY_NET) == "fd00:2::5"
+    assert resolve_client_ip("fd00:1::5", ["2001:db8::1"], PROXY_NET) == "2001:db8::/64"
+    assert resolve_client_ip("fd00:2::5", ["2001:db8::1"], PROXY_NET) == "fd00:2::/64"
     assert resolve_client_ip("fd00:1::5", ["203.0.113.7"], PROXY_NET) == "203.0.113.7"  # v6 proxy, v4 client
 
 
 def test_ipv4_mapped_peer_matches_ipv4_network():
     assert resolve_client_ip("::ffff:172.18.0.2", ["203.0.113.7"], PROXY_NET) == "203.0.113.7"
+
+
+def test_ipv6_clients_are_grouped_by_slash_64():
+    a = resolve_client_ip("172.18.0.2", ["2001:db8:1:2::1"], PROXY_NET)
+    b = resolve_client_ip("172.18.0.2", ["2001:db8:1:2:ffff:ffff:ffff:ffff"], PROXY_NET)
+    c = resolve_client_ip("172.18.0.2", ["2001:db8:1:3::1"], PROXY_NET)
+    assert a == b == "2001:db8:1:2::/64"
+    assert c != a
+
+
+def test_untrusted_ipv6_peer_is_grouped_too():
+    assert resolve_client_ip("2001:db8:9:9::5", [], PROXY_NET) == resolve_client_ip("2001:db8:9:9::6", [], PROXY_NET)
+
+
+def test_ipv4_stays_per_address_and_mapped_ipv6_is_ipv4():
+    assert resolve_client_ip("198.51.100.9", [], PROXY_NET) == "198.51.100.9"
+    assert resolve_client_ip("198.51.100.10", [], PROXY_NET) == "198.51.100.10"
+    assert resolve_client_ip("::ffff:198.51.100.9", [], PROXY_NET) == "198.51.100.9"
+    assert resolve_client_ip("172.18.0.2", ["::ffff:203.0.113.7"], PROXY_NET) == "203.0.113.7"
+
+
+def test_login_rate_limit_shared_across_a_slash_64(settings):
+    c = _client(settings, "172.18.0.2", login_rate_limit=2, trusted_proxies=("172.18.0.0/16",))
+    codes = [_login(c, {"CF-Connecting-IP": f"2001:db8:5:5::{i:x}"}) for i in range(1, 5)]
+    assert codes == [401, 401, 429, 429]
 
 
 def test_non_ip_peer_never_trusts_header():

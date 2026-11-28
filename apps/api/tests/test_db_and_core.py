@@ -62,6 +62,43 @@ def test_rate_limiter_window():
     assert rl.allow("a")
 
 
+def test_rate_limiter_many_keys_is_fast_and_bounded():
+    import time
+
+    now = [0.0]
+    rl = RateLimiter(10, 300, clock=lambda: now[0], max_keys=5_000)
+    t0 = time.perf_counter()
+    for i in range(40_000):
+        now[0] += 0.001  # all keys stay inside the window: nothing expires, only the cap bounds memory
+        assert rl.allow(f"k{i}")
+    assert time.perf_counter() - t0 < 5.0  # was 119 s for 30,000 keys with the O(n) prune
+    assert len(rl) <= 5_000
+
+
+def test_rate_limiter_sweeps_expired_keys_and_keeps_live_ones():
+    now = [0.0]
+    rl = RateLimiter(2, 10, clock=lambda: now[0], max_keys=1000)
+    for i in range(100):
+        rl.allow(f"old{i}")
+    now[0] = 9.0
+    rl.allow("live")
+    now[0] = 12.0  # old keys expired (window 10) and the sweep interval has passed
+    rl.allow("live")
+    assert len(rl) == 1
+    assert rl.allow("live") is False  # the live key kept its counter (2 hits in window)
+
+
+def test_rate_limiter_evicts_least_recently_used_at_cap():
+    rl = RateLimiter(1, 100, clock=lambda: 0.0, max_keys=3)
+    for k in ("a", "b", "c"):
+        assert rl.allow(k)
+    assert rl.allow("a") is False  # refreshes a
+    assert rl.allow("d")  # evicts b
+    assert len(rl) == 3
+    assert rl.allow("b")  # b was forgotten
+    assert rl.allow("a") is False  # a survived
+
+
 def test_settings_from_env_and_no_default_secret():
     s = Settings.from_env({"VIMPAC_DB_PATH": "/x.db", "DEVICE_ID": "line1", "VIMPAC_COOKIE_SECURE": "true"})
     assert s.db_path == "/x.db" and s.domain == "line1.vimpac.site" and s.cookie_secure
