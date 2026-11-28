@@ -13,8 +13,13 @@ def write(
     target: str | None = None,
     detail: str | None = None,
     time_synced: bool = False,
-) -> None:
-    conn.execute(
+) -> int:
+    cur = conn.execute(
         "INSERT INTO audit_log (at, time_synced, user_id, action, target, detail) VALUES (?, ?, ?, ?, ?, ?)",
         (now_iso(), int(time_synced), user_id, action, target, detail),
     )
+    return int(cur.lastrowid)
+
+
+def update_detail(conn: sqlite3.Connection, audit_id: int, detail: str) -> bool:
+    return conn.execute("UPDATE audit_log SET detail = ? WHERE id = ?", (detail, audit_id)).rowcount > 0

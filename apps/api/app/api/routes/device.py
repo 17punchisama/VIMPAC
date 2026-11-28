@@ -150,16 +150,29 @@ def wifi_connect(
     body: WifiConnectRequest, user: dict[str, Any] = Depends(require_user), ctx: AppContext = Depends(get_ctx)
 ) -> dict[str, str]:
     # The password is passed straight to the host client and never stored, logged or audited (SSID only).
-    if ctx.services.wifi is None:
-        raise _not_implemented()
+    # The attempt is audited (and committed) BEFORE the call, the outcome after it.
+    synced = ctx.services.clock.time_synced()
+    with ctx.db.transaction() as conn:
+        audit.write(conn, user["id"], "network.wifi_connect", target=body.ssid, detail="attempt", time_synced=synced)
+    outcome = "accepted"
     try:
+        if ctx.services.wifi is None:
+            raise WifiNotImplemented()
         ctx.services.wifi.connect(body.ssid, body.password or "")
     except WifiNotImplemented:
-        raise _not_implemented() from None
+        outcome = "not_implemented"
     except WifiUnavailable:
-        raise ApiError(503, "host_unavailable", "host service unavailable") from None
-    with ctx.db.transaction() as conn:
-        audit.write(conn, user["id"], "network.wifi_connect", target=body.ssid, time_synced=ctx.services.clock.time_synced())
+        outcome = "host_unavailable"
+    except Exception:
+        outcome = "error"
+        raise
+    finally:
+        with ctx.db.transaction() as conn:
+            audit.write(conn, user["id"], "network.wifi_connect.result", target=body.ssid, detail=outcome, time_synced=synced)
+    if outcome == "not_implemented":
+        raise _not_implemented()
+    if outcome == "host_unavailable":
+        raise ApiError(503, "host_unavailable", "host service unavailable")
     return {"status": "accepted"}
 
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 from datetime import timedelta
 from typing import Any
 
@@ -163,5 +164,8 @@ def run_retention(conn: sqlite3.Connection, retention_days: int, raw_max_count: 
         "AND NOT EXISTS (SELECT 1 FROM raw_captures r WHERE r.start_session_id = capture_sessions.id)",
         (cutoff,),
     ).rowcount
+    from app.repositories import loginguard
+
+    deleted["login_failures"] = loginguard.purge_stale(conn, time.time())
     deleted["sessions"] = conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now_iso(),)).rowcount
     return deleted

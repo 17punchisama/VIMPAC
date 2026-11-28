@@ -35,24 +35,17 @@ def delete_user(conn: sqlite3.Connection, user_id: int) -> bool:
     return conn.execute("DELETE FROM users WHERE id = ?", (user_id,)).rowcount > 0
 
 
-def is_locked(row: sqlite3.Row) -> bool:
-    return bool(row["locked_until"]) and row["locked_until"] > now_iso()
-
-
-def record_failure(conn: sqlite3.Connection, user_id: int, max_failures: int, lockout_seconds: int) -> bool:
-    """Count a failed login. Returns True when this failure triggered a lockout."""
-    row = conn.execute("SELECT failed_logins FROM users WHERE id = ?", (user_id,)).fetchone()
-    failures = int(row["failed_logins"]) + 1
-    if failures >= max_failures:
-        locked_until = to_iso(utcnow() + timedelta(seconds=lockout_seconds))
-        conn.execute("UPDATE users SET failed_logins = 0, locked_until = ? WHERE id = ?", (locked_until, user_id))
-        return True
-    conn.execute("UPDATE users SET failed_logins = ? WHERE id = ?", (failures, user_id))
-    return False
-
-
-def record_success(conn: sqlite3.Connection, user_id: int) -> None:
+def reset_failure_columns(conn: sqlite3.Connection, user_id: int) -> None:
+    """Legacy columns (unused by the backoff logic); cleared by the owner `unlock` command for tidiness."""
     conn.execute("UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = ?", (user_id,))
+
+
+def set_password_hash(conn: sqlite3.Connection, user_id: int, password_hash: str) -> None:
+    conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (password_hash, user_id))
+
+
+def delete_user_sessions(conn: sqlite3.Connection, user_id: int) -> int:
+    return conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,)).rowcount
 
 
 def create_session(conn: sqlite3.Connection, id_hash: str, user_id: int, ttl_seconds: int) -> None:

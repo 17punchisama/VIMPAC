@@ -1,7 +1,9 @@
 """Shared context and the authentication dependency used by every protected router."""
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
+from typing import Callable
 from typing import Any
 
 from fastapi import Request, WebSocket
@@ -26,6 +28,7 @@ class AppContext:
     login_limiter: RateLimiter
     api_limiter: RateLimiter
     trusted_proxies: tuple = ()  # parsed IP networks (app.core.clientip)
+    clock: Callable[[], float] = time.time  # epoch seconds; injectable for tests
 
 
 def get_ctx(request: Request) -> AppContext:

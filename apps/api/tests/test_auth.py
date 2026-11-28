@@ -96,16 +96,6 @@ def test_wrong_password_and_unknown_user_look_the_same(app_client, db):
     assert a.status_code == b.status_code == 401 and a.json() == b.json()
 
 
-def test_lockout_after_repeated_failures_blocks_even_correct_password(app_client, db):
-    create_user(db, "alice", PASSWORD)
-    for _ in range(5):
-        assert app_client.post(f"{API}/auth/login", json={"username": "alice", "password": "bad-bad-bad"}).status_code == 401
-    r = app_client.post(f"{API}/auth/login", json={"username": "alice", "password": PASSWORD})
-    assert r.status_code == 401
-    with db.read() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'auth.lockout'").fetchone()[0] == 1
-
-
 def test_login_rate_limit_per_ip(make_client, db):
     c = make_client(login_rate_limit=3)
     codes = [c.post(f"{API}/auth/login", json={"username": "x", "password": "y"}).status_code for _ in range(5)]

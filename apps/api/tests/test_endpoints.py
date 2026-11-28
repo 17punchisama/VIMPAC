@@ -275,7 +275,9 @@ def test_wifi_connect_validates_and_never_audits_password(make_client):
     assert r.status_code == 202 and wifi.args == ("ap", "password123")
     with db.read() as conn:
         rows = [tuple(r) for r in conn.execute("SELECT action, target, detail FROM audit_log")]
-    assert "password123" not in str(rows) and ("network.wifi_connect", "ap", None) in rows
+    assert "password123" not in str(rows)
+    assert ("network.wifi_connect", "ap", "attempt") in rows
+    assert ("network.wifi_connect.result", "ap", "accepted") in rows
 
 
 def test_retention_job_runs_once(logged_in):

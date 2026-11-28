@@ -39,8 +39,8 @@ class Settings:
     allowed_origins: tuple[str, ...] = ()
     # CIDRs of reverse proxies (cloudflared) whose CF-Connecting-IP header is believed. Empty = trust nobody.
     trusted_proxies: tuple[str, ...] = ()
-    login_max_failures: int = 5
-    login_lockout_seconds: int = 900
+    login_max_failures: int = 5  # consecutive failures per (username, IP) before the backoff starts
+    login_backoff_max_seconds: int = 300  # cap of the 1s, 2s, 4s ... wait after repeated failures
     login_rate_limit: int = 10  # attempts per window per client IP
     login_rate_window_seconds: int = 300
     api_rate_limit: int = 240  # requests per window per client IP (all endpoints)
@@ -86,7 +86,7 @@ class Settings:
             session_ttl_seconds=i("VIMPAC_SESSION_TTL_SECONDS", d.session_ttl_seconds),
             cookie_secure=_bool(e.get("VIMPAC_COOKIE_SECURE"), True),
             login_max_failures=i("VIMPAC_LOGIN_MAX_FAILURES", d.login_max_failures),
-            login_lockout_seconds=i("VIMPAC_LOGIN_LOCKOUT_SECONDS", d.login_lockout_seconds),
+            login_backoff_max_seconds=i("VIMPAC_LOGIN_BACKOFF_MAX_SECONDS", d.login_backoff_max_seconds),
             login_rate_limit=i("VIMPAC_LOGIN_RATE_LIMIT", d.login_rate_limit),
             api_rate_limit=i("VIMPAC_API_RATE_LIMIT", d.api_rate_limit),
             retention_days=i("VIMPAC_RETENTION_DAYS", d.retention_days),
