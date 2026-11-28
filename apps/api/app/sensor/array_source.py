@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Sequence
 
 import numpy as np
 
@@ -38,7 +38,7 @@ class ArraySource(SampleSource):
         if len(gap_positions) != len(gap_lengths):
             raise ValueError("gap_positions and gap_lengths differ in length")
         pos = [int(p) for p in gap_positions]
-        if any(b <= a for a, b in zip(pos, pos[1:])) or any(not 0 <= p < len(samples) for p in pos):
+        if any(b <= a for a, b in zip(pos, pos[1:], strict=False)) or any(not 0 <= p < len(samples) for p in pos):
             raise ValueError("gap_positions must be strictly increasing and inside the sample array")
         if any(int(n) < 1 for n in gap_lengths):
             raise ValueError("gap_lengths must be >= 1")
@@ -46,7 +46,7 @@ class ArraySource(SampleSource):
         self._fs = float(sample_rate_hz)
         self._range = int(accel_range_g)
         self._block = block_size
-        self._gaps = dict(zip(pos, (int(n) for n in gap_lengths)))
+        self._gaps = dict(zip(pos, (int(n) for n in gap_lengths), strict=True))
         self._cuts = sorted(pos)
         self.reset()
 

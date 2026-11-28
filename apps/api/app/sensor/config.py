@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, fields
-from typing import Any, Mapping
+from typing import Any
 
 from app.sensor.limits import (
     ACCEL_MAX_OUTPUT_RATE_HZ,
@@ -82,7 +83,7 @@ class SensorConfig:
         return ACCEL_LSB_PER_G[self.accel_range_g]
 
     @classmethod
-    def from_mapping(cls, data: Mapping[str, Any]) -> "SensorConfig":
+    def from_mapping(cls, data: Mapping[str, Any]) -> SensorConfig:
         names = {f.name for f in fields(cls)}
         unknown = set(data) - names
         if unknown:

@@ -31,7 +31,10 @@ def test_scenarios_have_expected_character():
     normal = synthesize("normal", n, fs, 1)
     imb = synthesize("imbalance", n, fs, 1)
     noise = synthesize("noise", n, fs, 1)
-    rms = lambda a: np.sqrt(np.mean((a - a.mean(axis=0)) ** 2, axis=0))
+
+    def rms(a):
+        return np.sqrt(np.mean((a - a.mean(axis=0)) ** 2, axis=0))
+
     assert rms(imb)[0] > 3 * rms(normal)[0]
     assert rms(noise)[0] > 5 * rms(normal)[0] * 0.1  # broadband, nonzero
     assert normal[:, 2].mean() == pytest.approx(1.0, abs=0.01)  # gravity offset on z
@@ -103,8 +106,14 @@ def test_committed_fixtures_match_generator():
 
 def test_replay_rejects_unknown_format(tmp_path):
     p = tmp_path / "bad.npz"
-    np.savez(p, samples=np.zeros((4, 3)), sample_rate_hz=1.0, accel_range_g=2,
-             gap_positions=np.array([], dtype=int), gap_lengths=np.array([], dtype=int),
-             meta_json=json.dumps({"format_version": 99}))
+    np.savez(
+        p,
+        samples=np.zeros((4, 3)),
+        sample_rate_hz=1.0,
+        accel_range_g=2,
+        gap_positions=np.array([], dtype=int),
+        gap_lengths=np.array([], dtype=int),
+        meta_json=json.dumps({"format_version": 99}),
+    )
     with pytest.raises(ValueError):
         ReplaySource(p)

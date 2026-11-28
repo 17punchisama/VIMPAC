@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Sequence
+from collections.abc import Sequence
 
 import numpy as np
 
@@ -43,9 +43,7 @@ def synthesize(
     return out
 
 
-def drop_samples(
-    full: np.ndarray, gaps: Sequence[tuple[int, int]]
-) -> tuple[np.ndarray, list[int], list[int]]:
+def drop_samples(full: np.ndarray, gaps: Sequence[tuple[int, int]]) -> tuple[np.ndarray, list[int], list[int]]:
     """Remove samples. gaps are (start_index, length) in the full index space, non-overlapping and not
     adjacent. Returns delivered samples plus (gap_positions, gap_lengths) as used by ArraySource.
     """

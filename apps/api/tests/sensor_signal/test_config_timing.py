@@ -107,8 +107,18 @@ def test_sensor_and_analysis_never_read_system_clock():
     # file -> names allowed from the time module (monotonic is injected as a diagnostic clock / sleep for polling)
     allowed = {"mpu6050.py": {"monotonic", "sleep"}}
     bad_modules = {"time", "datetime", "calendar", "timeit", "importlib", "sched", "zoneinfo"}
-    bad_names = {"perf_counter", "time_ns", "utcnow", "today", "__import__", "import_module", "datetime64",
-                 "getloadavg", "clock_gettime", "process_time"}
+    bad_names = {
+        "perf_counter",
+        "time_ns",
+        "utcnow",
+        "today",
+        "__import__",
+        "import_module",
+        "datetime64",
+        "getloadavg",
+        "clock_gettime",
+        "process_time",
+    }
     seen_allowed = set()
     files = [f for pkg in ("sensor", "analysis") for f in (root / pkg).rglob("*.py")]
     assert len(files) >= 10

@@ -3,11 +3,10 @@ import dataclasses
 import numpy as np
 import pytest
 
-from app.analysis import FeatureParams, IncompleteWindowError, WindowSpec, Windower, extract_features, feature_order
+from app.analysis import FeatureParams, IncompleteWindowError, Windower, WindowSpec, extract_features, feature_order
 from app.analysis.spectrum import compute_spectrum, hann, remove_dc
 from app.analysis.windowing import Window
-from app.sensor import MockSource, ReplaySource
-from app.sensor import SensorConfig
+from app.sensor import MockSource, ReplaySource, SensorConfig
 
 from .test_sources import FIXTURES
 
@@ -84,8 +83,15 @@ def test_feature_order_and_count():
     names = feature_order(p)
     assert len(names) == 3 * (5 + 4)
     assert names[:9] == [
-        "x_rms", "x_peak", "x_crest_factor", "x_kurtosis", "x_dominant_frequency",
-        "x_band_energy_0", "x_band_energy_1", "x_band_energy_2", "x_band_energy_3",
+        "x_rms",
+        "x_peak",
+        "x_crest_factor",
+        "x_kurtosis",
+        "x_dominant_frequency",
+        "x_band_energy_0",
+        "x_band_energy_1",
+        "x_band_energy_2",
+        "x_band_energy_3",
     ]
     assert names[9].startswith("y_") and names[18].startswith("z_") and names[-1] == "z_band_energy_3"
     assert fx(win(np.stack([tone(0.1, 10)] * 3)), p).names == tuple(names)
@@ -150,7 +156,7 @@ def test_incomplete_window_flagged_and_refused_for_model():
     with pytest.raises(IncompleteWindowError):
         fv.to_model_input()
     with pytest.raises(IncompleteWindowError):
-        fv.values
+        _ = fv.values
     with pytest.raises(IncompleteWindowError):
         fv.as_dict()
     assert fv.diagnostic_values.shape == (27,)

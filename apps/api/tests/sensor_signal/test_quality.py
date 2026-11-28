@@ -58,7 +58,9 @@ def test_tracker_unknown_loss_and_overflow_counted_and_fit_restarts():
         q.record_block(blk(50, i * 50, i * 0.05))
     q.record_block(SampleBlock(np.empty((0, 3)), 0, unknown_loss_before=True, overflow=True, host_monotonic_s=9.0))
     s = q.snapshot()
-    assert s.overflow_events == 1 and s.unknown_loss_events == 1 and s.session_breaks == 0  # Windower owns session breaks
+    assert (
+        s.overflow_events == 1 and s.unknown_loss_events == 1 and s.session_breaks == 0
+    )  # Windower owns session breaks
     assert s.rate is None  # fit cleared; not enough points in the new session
     for i in range(3):
         q.record_block(blk(50, i * 50, 10.0 + i * 0.05))
