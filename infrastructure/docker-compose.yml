@@ -11,9 +11,10 @@ services:
       # Fixed host-service socket for Wi-Fi commands (contract for backend-api). Not a secret.
       - WIFI_SOCKET_PATH=/run/vimpac/wifi.sock
     ports:
-      # TBD(user): LAN access for vimpac.local / IP fallback. Authentication is still required.
-      # Remove this to make the dashboard reachable only through the tunnel.
-      - "8000:8000"
+      # Loopback only: the tunnel reaches the app over the compose network (app:8000), not this port.
+      # TBD(user): for LAN access (vimpac.local / IP fallback) change to "8000:8000" only after the
+      # cookie/CSRF decision (ADR 0004), since this is plain HTTP.
+      - "127.0.0.1:8000:8000"
     volumes:
       - vimpac_data:/data
       # Directory (not "/") holding the socket of the host Wi-Fi service (infrastructure/host).
@@ -42,11 +43,14 @@ services:
     restart: unless-stopped
 
   cloudflared:
-    image: cloudflare/cloudflared:latest   # TBD: pin a version/digest before release
+    # Pinned version tag (looked up 2026-11-28). TBD: pin by digest once confirmed on the Pi.
+    image: cloudflare/cloudflared:2026.11.2
     command: tunnel --no-autoupdate run
     environment:
-      # Per-device tunnel token only (from .env). Never a Cloudflare API token.
-      - TUNNEL_TOKEN=${CLOUDFLARED_TUNNEL_TOKEN}
+      # Per-device tunnel token only. Never a Cloudflare API token.
+      # ${} interpolation reads the shell or --env-file, NOT the app's env_file, so always run compose with
+      # `--env-file .env` (Makefile does). ":?" aborts with an error if the token is unset or empty.
+      - TUNNEL_TOKEN=${CLOUDFLARED_TUNNEL_TOKEN:?set CLOUDFLARED_TUNNEL_TOKEN in .env (run compose with --env-file .env)}
     # Origin is http://app:8000 ONLY. For a token-run (remotely managed) tunnel the ingress rule is set
     # at provisioning time by tools/provision-device.py, not here.
     cap_drop:

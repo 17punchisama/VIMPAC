@@ -16,11 +16,13 @@ lint:
 build-arm64:
 	docker buildx build --platform linux/arm64 -t vimpac-api:local apps/api
 
-# Validates the compose file against .env.example (placeholders) without needing or touching a real .env.
+# Validates compose with the real .env (ENV_FILE). Fails if .env is missing or CLOUDFLARED_TUNNEL_TOKEN is
+# unset/empty (compose ":?" check), which a syntax-only check would miss. Never prints values.
+# Always run compose with the same flag: docker compose --env-file .env -f infrastructure/docker-compose.yml ...
+ENV_FILE ?= .env
 compose-config:
-	@sed 's#\.\./\.env$$#../.env.example#' infrastructure/docker-compose.yml > infrastructure/.compose-check.yml; \
-	docker compose -f infrastructure/.compose-check.yml config -q; rc=$$?; \
-	rm -f infrastructure/.compose-check.yml; exit $$rc
+	@test -f $(ENV_FILE) || { echo "compose-config: $(ENV_FILE) not found (provision the device first)"; exit 1; }
+	@docker compose --env-file $(ENV_FILE) -f infrastructure/docker-compose.yml config -q
 
 check-secrets:
 	@bash scripts/check-secrets.sh
