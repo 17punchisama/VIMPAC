@@ -4,7 +4,9 @@
 services:
   app:
     build:
-      context: ../apps/api
+      # Repo root: the image also builds apps/web. The root .dockerignore is an allowlist (no .env/.git/.claude).
+      context: ..
+      dockerfile: apps/api/Dockerfile
     image: vimpac-api:local
     env_file:
       # required: false (Compose >= 2.24) so `config` works on a fresh checkout/CI without .env. Safe: the app

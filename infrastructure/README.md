@@ -3,6 +3,15 @@
 Compose stack for one Pi (`docker-compose.yml`) and host-side scripts (`host/`). Owner: infra-devops.
 Validate without a device: `bash scripts/compose-config.sh`.
 
+## Image build (API + dashboard)
+- The build context is the REPO ROOT because the image also builds `apps/web` (stage `web`, Node only there, no
+  Node in the runtime image). The static files end up in `/app/web` and `VIMPAC_WEB_DIR=/app/web` is set.
+- Build: `docker buildx build --platform linux/arm64 -f apps/api/Dockerfile -t vimpac-api:local .`
+  (or `make build-arm64`; compose does the same through `build.context: ..`).
+- The root `.dockerignore` is an allowlist (`*` first, then only `apps/api/app`, `apps/api/requirements.txt` and
+  the `apps/web` sources). `.env`, `.git`, `.claude`, `tools/`, `docs/`, tests, `node_modules` and `dist` are never
+  sent to the builder. Add a path there only on purpose. Runtime deps come from `requirements.txt` only.
+
 ## Compose network and trusted proxies
 - The `vimpac` network has a pinned subnet `10.89.77.0/24`. `app` and `cloudflared` are attached to it.
 - `app` receives `VIMPAC_TRUSTED_PROXIES=10.89.77.0/24` inline (not a secret, works without `.env`).

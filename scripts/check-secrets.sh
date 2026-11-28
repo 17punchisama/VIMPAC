@@ -38,6 +38,9 @@ ignore='(CHANGE_ME|placeholder|example|<[^>]+>|\$\{|[:=][[:space:]]*["'"'"']?[A-
 while IFS= read -r -d '' f; do
   # docs/reviews/ is scanned on purpose: reports must describe secrets, never quote them.
   case "$f" in scripts/check-secrets.sh|.env.example) continue ;; esac
+  # Third-party and generated web files (npm install / vite build output). Narrow on purpose: only these two
+  # locations are skipped, every other directory (including other dist/ folders) is still scanned.
+  case "$f" in apps/web/node_modules/*|apps/web/dist/*) continue ;; esac
   [ -f "$f" ] || continue
   hits=$(grep -InEio -- "$pat1" "$f" | grep -vEi -- "$ignore")
   if [ -n "$hits" ]; then
