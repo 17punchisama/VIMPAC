@@ -14,8 +14,12 @@ Everything here is UNTESTED on a real Pi until the items in docs/hardware-checkl
 Manual install (run on the Pi as root; review first):
 ```text
 groupadd --system --gid 10001 vimpac            # must match the container gid
-install -m 0755 vimpac-wifi-handler.sh /usr/local/lib/vimpac/vimpac-wifi-handler.sh
-install -m 0644 vimpac-wifi.socket vimpac-wifi@.service /etc/systemd/system/
+install -D -m 0755 vimpac-wifi-handler.sh /usr/local/lib/vimpac/vimpac-wifi-handler.sh
+install -D -m 0644 vimpac-tmpfiles.conf /etc/tmpfiles.d/vimpac.conf
+install -D -m 0644 vimpac-wifi.socket /etc/systemd/system/vimpac-wifi.socket
+install -D -m 0644 vimpac-wifi@.service /etc/systemd/system/vimpac-wifi@.service
+systemd-tmpfiles --create /etc/tmpfiles.d/vimpac.conf   # /run/vimpac root:vimpac 0750 (also applied at boot)
+ls -ld /run/vimpac                                      # expect: drwxr-x--- root vimpac
 systemctl daemon-reload && systemctl enable --now vimpac-wifi.socket
 ```
 Quick check (needs `socat`, TBD): `printf 'STATUS\n' | socat - UNIX-CONNECT:/run/vimpac/wifi.sock`

@@ -29,3 +29,7 @@
 | `read_only: true` + tmpfs `/tmp` ไม่ทำให้แอปพัง | TBD | [ ] |
 | การเปิดพอร์ต 8000 สู่ LAN (compose `ports`) ตามที่ผู้ใช้ต้องการ | TBD (ผู้ใช้ตัดสิน) | [ ] |
 | `provision-device.py --apply` กับ Cloudflare API จริง (endpoint ถูกต้อง) | ยังไม่เคยรัน | [ ] |
+| `/run/vimpac` เป็น `root:vimpac 0750` หลัง boot (`ls -ld /run/vimpac`, ผ่าน `vimpac-tmpfiles.conf`) และ uid 10001 เชื่อม socket ได้ | ยังไม่ได้ทดสอบ | [ ] |
+| compose `ports` ผูก `127.0.0.1:8000` แล้ว (เข้า LAN ไม่ได้โดยตั้งใจ) ถ้าต้องการ LAN ให้ผู้ใช้ตัดสินหลัง ADR 0004 | ผูก loopback แล้ว | [ ] |
+| `cloudflare/cloudflared:2026.11.2` มี image arm64 และรันบน Pi 5 ได้ (ตรวจ manifest แล้ว ยังไม่ได้รัน) | ยังไม่ได้ทดสอบบน Pi | [ ] |
+| `docker buildx build --platform linux/arm64 apps/api` สำเร็จบน Docker Desktop (QEMU) | สำเร็จ 2026-11-28 (ยังไม่ได้รัน container arm64) | [ ] |
