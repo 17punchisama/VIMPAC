@@ -4,12 +4,15 @@
 
 ## ถึงผู้ใช้ (backend-api, 2026-11-28)
 
-### R1. Dependency ที่ยังไม่ได้เพิ่ม (ต้องอนุมัติ)
-`apps/api/requirements.txt` มีเฉพาะ fastapi, uvicorn, pydantic (ชื่อใน docs/architecture/mvp.md) ส่วนที่ต้องขออนุมัติ:
-- `argon2-cffi` หรือ `bcrypt`: กฎ auth ระบุ argon2/bcrypt แต่ยังไม่ได้เพิ่ม ตอนนี้ใช้ `hashlib.scrypt` (stdlib) ชั่วคราว รูปแบบ hash มี prefix `scrypt$` จึงย้ายได้ภายหลัง
-- `websockets` (หรือ `uvicorn[standard]`): uvicorn ต้องมี library WebSocket ถึงจะรับ `/live` ได้ใน image จริง (ในเครื่องพัฒนามี websockets 12.0 อยู่แล้ว แต่ requirements.txt ไม่ได้ระบุ)
-- `pytest` และ `httpx` (dev only): ใช้รัน tests (`TestClient` ต้องใช้ httpx) ควรแยก `requirements-dev.txt` ไม่ให้ลงใน image
-- formatter/linter ตาม Makefile ยังไม่กำหนด (ruff?)
+### R1. Dependency (อนุมัติแล้ว 2026-11-28, เพิ่มแล้ว)
+- runtime (`apps/api/requirements.txt`, pin ช่วง minor ตามเวอร์ชันที่ทดสอบ): fastapi, uvicorn, websockets, pydantic, argon2-cffi (password เป็น argon2id; hash `scrypt$` เก่ายังตรวจได้และถูก rehash เป็น argon2 เมื่อ login สำเร็จ)
+- dev (`apps/api/requirements-dev.txt`, บรรทัดแรก `-r requirements.txt`): pytest, httpx, ruff (ตั้งค่าใน `apps/api/pyproject.toml`; ใช้ `python -m ruff check` และ `python -m ruff format`)
+- infra-devops: `make test` ต้องรัน `pytest` ใน `apps/api` (`cd apps/api && python -m pytest -q`) และ `make lint` ควรรัน `ruff check` + `ruff format --check` ใน `apps/api` (เฉพาะไฟล์ของ backend-api; app/sensor, app/analysis, app/models เป็นของ agent อื่น)
+
+### R1b. หน้าต่างที่ไม่สมบูรณ์ (`feature_windows.complete = 0`)
+- ผู้เขียน (sensor-signal) เก็บ `features_json = '{}'` สำหรับหน้าต่างที่ complete=0 / unknown_loss (ไม่มีค่า feature ใช้ได้, ห้ามเก็บค่าที่ pad ศูนย์เป็น feature)
+- API ไม่คืนและไม่ใช้แถว complete=0 ใน `features/history`, `anomaly/scores`, overview score, `last_update` และการหา state (เครื่องที่มีแต่หน้าต่างไม่สมบูรณ์เป็น `no_data`) ผู้เขียนห้ามให้ anomaly_scores อ้างหน้าต่างเหล่านี้ (ถ้ามีก็ถูกกรองออกที่ API)
+- เหตุการณ์ `kind = 'error'` ใน `events` ใช้บันทึกการสูญเสีย sample ที่ผู้ใช้ควรเห็น (ตัดสินโดย sensor-signal)
 
 ### R2. ADR 0004 (ตัดสินแล้ว: ทางเลือก 1) implement แล้ว
 - cookie `HttpOnly` + `SameSite=Strict` + `Secure` (เปิดเป็นค่าเริ่มต้น; ปิดได้ด้วย `VIMPAC_COOKIE_SECURE=false` เฉพาะ dev ผ่าน http)

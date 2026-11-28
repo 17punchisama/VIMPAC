@@ -1,4 +1,5 @@
 """Feature windows, scores, events, raw captures, settings and retention."""
+
 from __future__ import annotations
 
 import json
@@ -39,7 +40,8 @@ def feature_history(
 ) -> list[dict[str, Any]]:
     params: list[Any] = [machine_id]
     sql = (
-        "SELECT window_index, wall_time, time_synced, features_json FROM feature_windows WHERE machine_id = ?"
+        "SELECT window_index, wall_time, time_synced, features_json FROM feature_windows "
+        "WHERE machine_id = ? AND complete = 1"
         + _range_clause("wall_time", start, end, params)
         + " ORDER BY wall_time DESC, id DESC LIMIT ?"
     )
@@ -62,7 +64,7 @@ def scores(
     params: list[Any] = [machine_id]
     sql = (
         "SELECT w.window_index, w.wall_time, s.detector, s.score, s.threshold FROM anomaly_scores s "
-        "JOIN feature_windows w ON w.id = s.window_id WHERE w.machine_id = ?"
+        "JOIN feature_windows w ON w.id = s.window_id WHERE w.machine_id = ? AND w.complete = 1"
         + _range_clause("w.wall_time", start, end, params)
         + " ORDER BY w.wall_time DESC, s.id DESC LIMIT ?"
     )
@@ -85,9 +87,7 @@ def latest_score(conn: sqlite3.Connection, machine_id: int) -> dict[str, Any] | 
     return items[0] if items else None
 
 
-_EVENT_SELECT = (
-    "SELECT e.*, EXISTS(SELECT 1 FROM raw_captures r WHERE r.event_id = e.id) AS has_raw FROM events e"
-)
+_EVENT_SELECT = "SELECT e.*, EXISTS(SELECT 1 FROM raw_captures r WHERE r.event_id = e.id) AS has_raw FROM events e"
 
 
 def _event(r: sqlite3.Row) -> dict[str, Any]:

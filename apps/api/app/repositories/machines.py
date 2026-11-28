@@ -1,4 +1,5 @@
 """Machines, derived state, baselines, detector settings."""
+
 from __future__ import annotations
 
 import sqlite3
@@ -45,7 +46,9 @@ def collecting_baseline(conn: sqlite3.Connection, machine_id: int | None = None)
 
 
 def last_update(conn: sqlite3.Connection, machine_id: int) -> str | None:
-    row = conn.execute("SELECT MAX(wall_time) AS t FROM feature_windows WHERE machine_id = ?", (machine_id,)).fetchone()
+    row = conn.execute(
+        "SELECT MAX(wall_time) AS t FROM feature_windows WHERE machine_id = ? AND complete = 1", (machine_id,)
+    ).fetchone()
     return row["t"]
 
 
@@ -56,7 +59,8 @@ def derive_state(conn: sqlite3.Connection, row: sqlite3.Row, recent_seconds: int
         return "no_data"
     cutoff = to_iso(utcnow() - timedelta(seconds=recent_seconds))
     recent = conn.execute(
-        "SELECT 1 FROM feature_windows WHERE machine_id = ? AND wall_time >= ? LIMIT 1", (row["id"], cutoff)
+        "SELECT 1 FROM feature_windows WHERE machine_id = ? AND complete = 1 AND wall_time >= ? LIMIT 1",
+        (row["id"], cutoff),
     ).fetchone()
     if not recent:
         return "no_data"
