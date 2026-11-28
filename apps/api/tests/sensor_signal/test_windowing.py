@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from app.analysis import QualityTracker, WindowSpec, Windower
+from app.analysis import QualityTracker, Windower, WindowSpec
 from app.sensor import MockSource, SampleBlock, SessionClock
 
 
@@ -39,7 +39,7 @@ def test_window_content_matches_source_regardless_of_block_size():
     a = run(Windower(spec, 1000.0), MockSource("imbalance", 600, 1000.0, block_size=7, seed=2))
     b = run(Windower(spec, 1000.0), MockSource("imbalance", 600, 1000.0, block_size=200, seed=2))
     assert len(a) == len(b)
-    for x, y in zip(a, b):
+    for x, y in zip(a, b, strict=True):
         np.testing.assert_array_equal(x.data, y.data)
 
 
@@ -47,7 +47,10 @@ def test_unsynced_by_default_and_synced_with_provider():
     spec = WindowSpec(64, 0)
     win = run(Windower(spec, 1000.0), MockSource("normal", 64, 1000.0))[0]
     assert win.time_synced is False and win.abs_start_utc_s is None
-    prov = lambda sid: SessionClock(True, 5000.0)
+
+    def prov(sid):
+        return SessionClock(True, 5000.0)
+
     wins = run(Windower(spec, 1000.0, prov), MockSource("normal", 128, 1000.0))
     assert wins[1].time_synced and wins[1].abs_start_utc_s == pytest.approx(5000.064)
 
@@ -187,9 +190,7 @@ def test_blocks_after_known_gap_break_continue_in_new_session():
     assert [x.window_index for x in a] == [0]
     assert b[0].session_id == 0 and not b[0].complete  # closing window of session 0
     new = b[1:] + c + d  # 30 samples in session 1, size 8, hop 4 -> 6 windows
-    assert [(x.session_id, x.window_index, x.start_sample) for x in new] == [
-        (1, i, 4 * i) for i in range(6)
-    ]
+    assert [(x.session_id, x.window_index, x.start_sample) for x in new] == [(1, i, 4 * i) for i in range(6)]
     assert all(x.complete for x in b[1:] + c + d)
     assert w.session_breaks == 1
     with pytest.raises(ValueError):  # continuity is still enforced inside the new session

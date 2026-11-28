@@ -153,8 +153,14 @@ def test_context_manager_opens_and_closes():
 
 
 def test_pipeline_i2c_source_to_features_across_overflow():
-    from app.analysis import FeatureParams, IncompleteWindowError, QualityTracker, WindowSpec, Windower
-    from app.analysis import extract_features
+    from app.analysis import (
+        FeatureParams,
+        IncompleteWindowError,
+        QualityTracker,
+        Windower,
+        WindowSpec,
+        extract_features,
+    )
 
     src, bus, _ = make(sample_rate_hz=1000.0, accel_range_g=4, dlpf_cfg=0)
     src.open()
@@ -175,7 +181,9 @@ def test_pipeline_i2c_source_to_features_across_overflow():
             blk = src.read_block()
             if len(blk) == 0 and not blk.unknown_loss_before:
                 return
-            feats.extend(extract_features(win, params, sensor=SensorConfig(1000.0, 4, 0, 1, 0x68)) for win in w.push(blk))
+            feats.extend(
+                extract_features(win, params, sensor=SensorConfig(1000.0, 4, 0, 1, 0x68)) for win in w.push(blk)
+            )
             if blk.unknown_loss_before:
                 return
 
@@ -187,7 +195,11 @@ def test_pipeline_i2c_source_to_features_across_overflow():
     drain()
 
     assert [(f.session_id, f.window_index, f.complete) for f in feats] == [
-        (0, 0, True), (0, 1, True), (0, 2, False), (1, 0, True), (1, 1, True)
+        (0, 0, True),
+        (0, 1, True),
+        (0, 2, False),
+        (1, 0, True),
+        (1, 1, True),
     ]
     closing = feats[2]
     assert closing.unknown_loss and closing.t_start_s == pytest.approx(128 / 1000.0)
