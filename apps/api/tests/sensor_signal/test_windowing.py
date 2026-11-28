@@ -72,17 +72,56 @@ def test_gap_spanning_windows_flags_each_touched_window():
     assert incomplete == [2, 3, 4]
 
 
-def test_unknown_loss_starts_new_session_and_discards_partial():
+def test_unknown_loss_emits_flagged_closing_window_then_new_session():
     spec = WindowSpec(50, 0)
     w = Windower(spec, 1000.0)
     out = w.push(SampleBlock(np.ones((120, 3)), 0))
     assert [x.window_index for x in out] == [0, 1] and w.session_id == 0
     out = w.push(SampleBlock(np.empty((0, 3)), 0, unknown_loss_before=True, overflow=True))
-    assert out == [] and w.session_id == 1 and w.session_breaks == 1
+    # the 20 buffered samples are NOT silently dropped: they leave a flagged complete=0 window
+    assert len(out) == 1 and w.session_id == 1 and w.session_breaks == 1
+    c = out[0]
+    assert (c.session_id, c.window_index, c.start_sample) == (0, 2, 100)
+    assert not c.complete and c.unknown_loss and c.invalid_samples == 30
+    assert c.t_start_s == pytest.approx(0.1)
+    np.testing.assert_array_equal(c.data[:, :20], 1.0)
+    np.testing.assert_array_equal(c.data[:, 20:], 0.0)
     out = w.push(SampleBlock(np.ones((60, 3)), 0))
     assert len(out) == 1
-    assert out[0].session_id == 1 and out[0].window_index == 0 and out[0].start_sample == 0
-    assert out[0].complete  # the 20 samples before the break were discarded, not mixed in
+    assert out[0].session_id == 1 and out[0].window_index == 0 and out[0].complete
+
+
+def test_unknown_loss_with_overlap_still_flags():
+    w = Windower(WindowSpec(50, 25), 1000.0)
+    w.push(SampleBlock(np.ones((50, 3)), 0))  # window 0 emitted, 25 overlap samples retained
+    out = w.push(SampleBlock(np.empty((0, 3)), 0, unknown_loss_before=True))
+    assert len(out) == 1 and not out[0].complete and out[0].window_index == 1
+
+
+def test_loss_before_any_sample_does_not_create_empty_sessions():
+    w = Windower(WindowSpec(10, 0), 100.0)
+    for _ in range(3):
+        assert w.push(SampleBlock(np.empty((0, 3)), 0, unknown_loss_before=True)) == []
+    assert w.session_id == 0 and w.session_breaks == 0
+
+
+def test_session_window_keys_are_unique_across_losses():
+    """Maps to UNIQUE(session_id, window_index) in contracts/db-schema.sql."""
+    w = Windower(WindowSpec(20, 10), 1000.0)
+    keys = []
+    for _ in range(5):
+        out = w.push(SampleBlock(np.ones((45, 3)), 0))
+        keys += [(x.session_id, x.window_index) for x in out]
+        out = w.push(SampleBlock(np.empty((0, 3)), 0, unknown_loss_before=True))
+        keys += [(x.session_id, x.window_index) for x in out]
+    assert len(keys) == len(set(keys)) and w.session_id == 5
+
+
+def test_nonzero_start_index_after_unknown_loss_rejected():
+    w = Windower(WindowSpec(10, 0), 100.0)
+    w.push(SampleBlock(np.ones((5, 3)), 0))
+    with pytest.raises(ValueError):
+        w.push(SampleBlock(np.ones((5, 3)), 77, unknown_loss_before=True))
 
 
 def test_session_break_resets_clock_via_provider():
@@ -93,6 +132,7 @@ def test_session_break_resets_clock_via_provider():
         return SessionClock()
 
     w = Windower(WindowSpec(10, 0), 100.0, prov)
+    w.push(SampleBlock(np.ones((3, 3)), 0))
     w.push(SampleBlock(np.empty((0, 3)), 0, unknown_loss_before=True))
     assert calls == [0, 1]
 
@@ -101,7 +141,9 @@ def test_huge_known_gap_is_treated_as_session_break():
     w = Windower(WindowSpec(10, 0), 100.0, max_gap_fill_samples=20)
     w.push(SampleBlock(np.ones((10, 3)), 0))
     out = w.push(SampleBlock(np.ones((10, 3)), 1000 + 10, lost_before=1000))
-    assert w.session_id == 1 and out[0].window_index == 0 and out[0].complete
+    assert w.session_id == 1 and w.session_breaks == 1
+    assert out[0].session_id == 0 and not out[0].complete and not out[0].unknown_loss
+    assert out[1].session_id == 1 and out[1].window_index == 0 and out[1].complete
 
 
 def test_inconsistent_start_index_rejected():
@@ -112,15 +154,25 @@ def test_inconsistent_start_index_rejected():
 
 
 def test_quality_tracker_counts_windows_and_drops():
-    spec = WindowSpec(100, 0)
-    w = Windower(spec, 1000.0)
     q = QualityTracker(1000.0)
+    w = Windower(WindowSpec(100, 0), 1000.0, quality=q)
     src = MockSource("normal", 600, 1000.0, block_size=40, gaps=[(250, 10)])
     while (b := src.read_block()) is not None:
-        q.record_block(b)
-        for win in w.push(b):
-            q.record_window(win.complete)
+        w.push(b)
     s = q.snapshot()
     assert s.windows == 6 and s.incomplete_windows == 1
     assert s.lost_samples_known == 10 and s.delivered_samples == 590
     assert s.drop_ratio == pytest.approx(10 / 600)
+    assert s.session_breaks == 0
+
+
+def test_session_break_counters_agree_for_both_break_kinds():
+    q = QualityTracker(1000.0)
+    w = Windower(WindowSpec(10, 0), 1000.0, max_gap_fill_samples=20, quality=q)
+    w.push(SampleBlock(np.ones((12, 3)), 0))
+    w.push(SampleBlock(np.empty((0, 3)), 0, unknown_loss_before=True, overflow=True))
+    w.push(SampleBlock(np.ones((12, 3)), 0))
+    w.push(SampleBlock(np.ones((12, 3)), 500 + 12 + 12, lost_before=500))
+    s = q.snapshot()
+    assert w.session_breaks == s.session_breaks == 2
+    assert s.unknown_loss_events == 1 and s.incomplete_windows == 2

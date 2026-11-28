@@ -58,7 +58,7 @@ def test_tracker_unknown_loss_and_overflow_counted_and_fit_restarts():
         q.record_block(blk(50, i * 50, i * 0.05))
     q.record_block(SampleBlock(np.empty((0, 3)), 0, unknown_loss_before=True, overflow=True, host_monotonic_s=9.0))
     s = q.snapshot()
-    assert s.overflow_events == 1 and s.unknown_loss_events == 1 and s.session_breaks == 1
+    assert s.overflow_events == 1 and s.unknown_loss_events == 1 and s.session_breaks == 0  # Windower owns session breaks
     assert s.rate is None  # fit cleared; not enough points in the new session
     for i in range(3):
         q.record_block(blk(50, i * 50, 10.0 + i * 0.05))
@@ -76,3 +76,15 @@ def test_tracker_without_timestamps_has_no_rate():
 def test_empty_tracker():
     s = QualityTracker(1000.0).snapshot()
     assert s.drop_ratio == 0.0 and s.blocks == 0
+
+
+def test_rate_suspect_flag_needs_tolerance_and_detects_slow_clock():
+    def run(tol, actual_hz):
+        q = QualityTracker(1000.0, rate_tolerance_ppm=tol)
+        for i in range(1, 30):
+            q.record_block(blk(50, (i - 1) * 50, i * 50 / actual_hz))
+        return q.snapshot().rate_suspect
+
+    assert run(None, 900.0) is None
+    assert run(5000.0, 900.0) is True  # e.g. silent loss: fewer samples arrive per second than nominal
+    assert run(5000.0, 1000.0) is False

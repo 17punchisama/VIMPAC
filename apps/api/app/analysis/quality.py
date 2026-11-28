@@ -57,13 +57,21 @@ class QualitySnapshot:
     incomplete_windows: int
     drop_ratio: float  # known-lost / (delivered + known-lost); unknown losses are NOT in this ratio
     rate: RateEstimate | None
+    # True when the measured rate deviates from nominal by more than rate_tolerance_ppm. This is the only
+    # (indirect) hint of SILENT sample loss, which no software check can prove. None = not evaluated
+    # (no tolerance configured, or not enough timed blocks).
+    rate_suspect: bool | None = None
 
 
 class QualityTracker:
     """Accumulates block/window statistics. Feed every block and every emitted window."""
 
-    def __init__(self, nominal_rate_hz: float) -> None:
+    def __init__(self, nominal_rate_hz: float, rate_tolerance_ppm: float | None = None) -> None:
+        """rate_tolerance_ppm has no default: the right value depends on the real sensor clock accuracy and
+        host timing noise, to be measured on the Pi (docs/hardware-checklist.md)."""
         self.nominal_rate_hz = nominal_rate_hz
+        self.rate_tolerance_ppm = rate_tolerance_ppm
+        self.session_breaks = 0
         self.blocks = 0
         self.delivered = 0
         self.lost_known = 0
@@ -81,16 +89,23 @@ class QualityTracker:
             self.overflow_events += 1
         if block.unknown_loss_before or block.overflow:
             self.unknown_loss_events += 1
-            # index sequence broken: restart the rate fit so gaps do not bias it
-            self._positions.clear()
-            self._arrivals.clear()
-            self._session_pos = 0
+            self._reset_fit()  # index sequence broken: restart the rate fit so gaps do not bias it
         self.lost_known += block.lost_before
         self.delivered += len(block)
         self._session_pos += block.lost_before + len(block)
         if block.host_monotonic_s is not None and len(block) > 0:
             self._positions.append(self._session_pos)
             self._arrivals.append(block.host_monotonic_s)
+
+    def _reset_fit(self) -> None:
+        self._positions.clear()
+        self._arrivals.clear()
+        self._session_pos = 0
+
+    def record_session_break(self) -> None:
+        """A capture session ended and a new one started (called by Windower, the single source of truth)."""
+        self.session_breaks += 1
+        self._reset_fit()
 
     def record_window(self, complete: bool) -> None:
         self.windows += 1
@@ -102,15 +117,19 @@ class QualityTracker:
         rate = None
         if len(self._positions) >= 3 and self._positions[-1] != self._positions[0]:
             rate = estimate_rate(np.array(self._positions), np.array(self._arrivals), self.nominal_rate_hz)
+        suspect = None
+        if rate is not None and self.rate_tolerance_ppm is not None:
+            suspect = abs(rate.deviation_ppm) > self.rate_tolerance_ppm
         return QualitySnapshot(
             blocks=self.blocks,
             delivered_samples=self.delivered,
             lost_samples_known=self.lost_known,
             unknown_loss_events=self.unknown_loss_events,
             overflow_events=self.overflow_events,
-            session_breaks=self.unknown_loss_events,
+            session_breaks=self.session_breaks,
             windows=self.windows,
             incomplete_windows=self.incomplete_windows,
             drop_ratio=(self.lost_known / total) if total else 0.0,
             rate=rate,
+            rate_suspect=suspect,
         )
