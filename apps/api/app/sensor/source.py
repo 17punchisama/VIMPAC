@@ -59,7 +59,7 @@ class SampleSource(ABC):
     @abstractmethod
     def read_block(self) -> SampleBlock | None: ...
 
-    def __enter__(self) -> "SampleSource":
+    def __enter__(self) -> SampleSource:
         self.open()
         return self
 

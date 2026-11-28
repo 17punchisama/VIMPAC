@@ -19,8 +19,8 @@ received in the session does not start a new session (nothing to flag).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 import numpy as np
 
@@ -54,7 +54,8 @@ class Window:
     sample_rate_hz: float
     t_start_s: float  # session-relative: start_sample / sample_rate
     complete: bool
-    invalid_samples: int  # zero-filled samples in this window (maps to dropped_samples)
+    invalid_samples: int  # zero-filled padding in this window (maps to dropped_samples); on an unknown-loss closing
+    # window this is padding, NOT the amount lost (that amount is unknown)
     time_synced: bool
     abs_start_utc_s: float | None  # None unless the session clock is synced
     unknown_loss: bool = False  # closing window of a session ended by an overflow / I2C error

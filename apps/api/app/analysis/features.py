@@ -43,7 +43,7 @@ class FeatureParams:
 
     def __post_init__(self) -> None:
         e = self.band_edges_hz
-        if len(e) < 2 or any(b <= a for a, b in zip(e, e[1:])) or e[0] < 0:
+        if len(e) < 2 or any(b <= a for a, b in zip(e, e[1:], strict=False)) or e[0] < 0:
             raise ValueError("band_edges_hz needs >= 2 strictly increasing non-negative edges")
         if self.kurtosis_definition not in ("pearson", "excess"):
             raise ValueError("kurtosis_definition must be 'pearson' or 'excess'")
@@ -110,7 +110,7 @@ class FeatureVector:
         return self._values.array
 
     def as_dict(self) -> dict[str, float]:
-        return dict(zip(self.names, (float(v) for v in self.values)))
+        return dict(zip(self.names, (float(v) for v in self.values), strict=True))
 
 
 def _kurtosis(x: np.ndarray, definition: str, degenerate: float) -> float:
@@ -163,9 +163,7 @@ def extract_features(
             dom = float(freqs[1 + int(np.argmax(p[1:]))])
         else:
             dom = params.degenerate_value
-        bands = [
-            float(p[(freqs >= lo) & (freqs < hi)].sum()) for lo, hi in zip(edges[:-1], edges[1:])
-        ]
+        bands = [float(p[(freqs >= lo) & (freqs < hi)].sum()) for lo, hi in zip(edges[:-1], edges[1:], strict=True)]
         values.extend([rms, peak, crest, kurt, dom, *bands])
         if reliable_max_hz is not None and dom > reliable_max_hz:
             warnings.append(f"{AXES[ax]}_dominant_frequency above reliable range {reliable_max_hz} Hz")
@@ -173,8 +171,7 @@ def extract_features(
         warnings.append("sensor context not provided: aliasing and bandwidth limits were not assessed")
     elif alias_risk:
         warnings.append(
-            f"aliasing possible: sensor bandwidth exceeds Nyquist ({nyquist} Hz); folded content may appear "
-            "in any bin"
+            f"aliasing possible: sensor bandwidth exceeds Nyquist ({nyquist} Hz); folded content may appear in any bin"
         )
     if reliable_max_hz is not None and edges[-1] > reliable_max_hz:
         warnings.append(f"band edges extend above reliable range {reliable_max_hz} Hz")
