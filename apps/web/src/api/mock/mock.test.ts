@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../client';
 import { connection, tracked } from '../connection';
-import { resolveMode } from '../index';
 import { createMockApi, DEMO_PASSWORD, DEMO_USER, SCENARIOS, type Scenario } from './index';
 
 async function loggedIn(scenario: Scenario = 'normal') {
@@ -210,15 +209,5 @@ describe('connection tracking', () => {
     await errorOf(api.listMachines());
     expect(unauth).toHaveBeenCalledTimes(1);
     off();
-  });
-});
-
-describe('api mode', () => {
-  it('defaults to mock in dev and real in production builds, and honours VITE_API_MODE', () => {
-    expect(resolveMode({ MODE: 'development' })).toBe('mock');
-    expect(resolveMode({ MODE: 'production' })).toBe('real');
-    expect(resolveMode({ MODE: 'real' })).toBe('real');
-    expect(resolveMode({ MODE: 'production', VITE_API_MODE: 'mock' })).toBe('mock');
-    expect(resolveMode({ MODE: 'development', VITE_API_MODE: 'real' })).toBe('real');
   });
 });

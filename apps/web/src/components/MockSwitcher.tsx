@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { SCENARIOS, type Scenario } from '../api/mock';
+import { SCENARIOS, type Scenario } from '../api/mock/scenarios';
 import { useApiBundle } from '../context';
 
 const LABEL: Record<Scenario, string> = {

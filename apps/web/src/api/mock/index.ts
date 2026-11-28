@@ -12,6 +12,7 @@ import type {
   SensorConfig,
   User,
 } from '../types';
+import type { Scenario } from './scenarios';
 import { mulberry32, synthFrame, synthSignal } from './signal';
 
 /**
@@ -20,8 +21,7 @@ import { mulberry32, synthFrame, synthSignal } from './signal';
  * "offline" is not a machine state: in that scenario every request fails like an
  * unreachable device and the client derives the offline banner from the failures.
  */
-export type Scenario = 'normal' | 'watch' | 'anomaly' | 'offline' | 'no_data' | 'time_unsynced';
-export const SCENARIOS: Scenario[] = ['normal', 'watch', 'anomaly', 'offline', 'no_data', 'time_unsynced'];
+export { SCENARIOS, type Scenario } from './scenarios';
 
 export const DEMO_USER = 'demo';
 export const DEMO_PASSWORD = 'demo1234';
@@ -40,6 +40,7 @@ export interface MockHandle {
   live: LiveSource;
   setScenario(s: Scenario): void;
   getScenario(): Scenario;
+  demo: { username: string; password: string };
 }
 
 const ORDER: Record<MachineState, number> = { anomaly: 0, watch: 1, no_data: 2, normal: 3 };
@@ -362,6 +363,7 @@ export function createMockApi(opts: MockOptions = {}): MockHandle {
     api,
     live,
     getScenario: () => scenario,
+    demo: { username: DEMO_USER, password: DEMO_PASSWORD },
     setScenario(s) {
       scenario = s;
       if (s === 'no_data') activeId = null;

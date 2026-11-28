@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from 'react';
 import { ApiError } from '../api/client';
-import { DEMO_PASSWORD, DEMO_USER } from '../api/mock';
 import { useAuth } from '../auth';
 import { Banners } from '../components/Banners';
 import { MockSwitcher } from '../components/MockSwitcher';
@@ -59,7 +58,7 @@ export function Login() {
           </button>
           {mock && (
             <p className="hint">
-              โหมดจำลอง: ผู้ใช้ <code>{DEMO_USER}</code> รหัสผ่าน <code>{DEMO_PASSWORD}</code>
+              โหมดจำลอง: ผู้ใช้ <code>{mock.demo.username}</code> รหัสผ่าน <code>{mock.demo.password}</code>
             </p>
           )}
         </form>
