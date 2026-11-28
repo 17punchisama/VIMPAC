@@ -63,13 +63,22 @@ def login(body: LoginRequest, request: Request, ctx: AppContext = Depends(get_ct
     if success:
         try:
             with ctx.db.transaction() as conn:
-                loginguard.clear(conn, body.username, ip)
-                if new_hash is not None:  # upgrade legacy/outdated hash (only if unchanged since it was read)
-                    users_repo.rehash_password(conn, row["id"], row["password_hash"], new_hash)
-                sid = new_session_id()
-                users_repo.create_session(conn, hash_session_id(sid), row["id"], s.session_ttl_seconds)
-                audit.write(conn, row["id"], "auth.login", target=row["username"], time_synced=_synced(ctx))
-                out = _user_out(row)
+                # Epoch check: the password was verified against row["password_hash"]. Every password change
+                # (owner set-password) stores a fresh salted hash, so if the stored hash is no longer the one
+                # that was verified, the credentials are outdated and no session may be created. Writers are
+                # serialised (BEGIN IMMEDIATE), so either this commit lands first (set-password then deletes the
+                # session) or set-password lands first (and this login is refused here).
+                current = conn.execute("SELECT password_hash FROM users WHERE id = ?", (row["id"],)).fetchone()
+                if current is None or current["password_hash"] != row["password_hash"]:
+                    success = False
+                else:
+                    loginguard.clear(conn, body.username, ip)
+                    if new_hash is not None:  # upgrade legacy/outdated hash (the check above proved it unchanged)
+                        users_repo.rehash_password(conn, row["id"], row["password_hash"], new_hash)
+                    sid = new_session_id()
+                    users_repo.create_session(conn, hash_session_id(sid), row["id"], s.session_ttl_seconds)
+                    audit.write(conn, row["id"], "auth.login", target=row["username"], time_synced=_synced(ctx))
+                    out = _user_out(row)
         except sqlite3.IntegrityError:  # user deleted between the read and the write
             success = False
     elif not waiting:

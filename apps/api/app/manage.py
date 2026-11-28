@@ -88,7 +88,14 @@ def main(argv: list[str] | None = None) -> int:
         print(_USAGE, file=sys.stderr)
         return 2
     cmd, username = args
-    db = Database(Settings.from_env().db_path)
+    try:
+        db = Database(Settings.from_env().db_path)
+    except ValueError as exc:
+        # Our own config errors name the variable and never echo its value; other ValueErrors (e.g. int())
+        # may echo the value, so they get a generic message.
+        detail = str(exc) if str(exc).startswith("VIMPAC_") else "a VIMPAC_* environment variable has an invalid value"
+        print(f"invalid configuration: {detail}", file=sys.stderr)
+        return 1
     db.migrate()
     try:
         if cmd == "create-user":

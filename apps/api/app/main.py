@@ -89,10 +89,13 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         ip = client_ip(request)
         if not ctx.api_limiter.allow(ip):
             return error_response(
-                429, "rate_limited", "too many requests", {"Retry-After": str(settings.api_rate_window_seconds)}
+                429,
+                "rate_limited",
+                "too many requests",
+                {"Retry-After": str(settings.api_rate_window_seconds), "Cache-Control": "no-store"},
             )
         if request.method in STATE_CHANGING and not origin_allowed(settings, request.headers.get("origin")):
-            return error_response(403, "forbidden_origin", "origin not allowed")
+            return error_response(403, "forbidden_origin", "origin not allowed", {"Cache-Control": "no-store"})
         response = await call_next(request)
         response.headers.setdefault("Cache-Control", "no-store")
         for name, value in SECURITY_HEADERS.items():

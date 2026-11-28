@@ -165,6 +165,36 @@ def test_login_does_not_hold_write_transaction_while_hashing(settings, monkeypat
     assert _login(c).status_code == 200
 
 
+def test_set_password_during_inflight_login_leaves_no_session(settings, monkeypatch):
+    c, _, db = _make(settings)
+    import app.api.routes.auth as auth_routes
+
+    real = auth_routes.verify_password
+    new_pw = " ".join(["owner", "changed", "this"])
+
+    def verify_then_owner_changes_password(pw, stored):
+        ok = real(pw, stored)  # old password verified successfully ...
+        manage.set_password(db, "alice", new_pw)  # ... then the owner runs set-password before login commits
+        return ok
+
+    monkeypatch.setattr(auth_routes, "verify_password", verify_then_owner_changes_password)
+    r = _login(c)
+    assert r.status_code == 401 and "set-cookie" not in r.headers
+    with db.read() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'auth.login'").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'auth.login_failed'").fetchone()[0] == 0
+    monkeypatch.setattr(auth_routes, "verify_password", real)
+    assert _login(c, new_pw).status_code == 200
+
+
+def test_cli_bad_env_gives_clean_error_not_traceback(monkeypatch, capsys):
+    monkeypatch.setenv("VIMPAC_ALLOWED_ORIGINS", "*")
+    assert manage.main(["unlock", "alice"]) == 1
+    err = capsys.readouterr().err
+    assert "configuration" in err and "Traceback" not in err
+
+
 def test_retention_purges_stale_failure_state(settings):
     c, clock, db = _make(settings)
     _fail(c, 5)

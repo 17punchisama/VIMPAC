@@ -69,7 +69,8 @@ class Settings:
         """Configured origins; falls back to this device's own https origin when only DEVICE_ID is set."""
         if self.allowed_origins:
             return self.allowed_origins
-        return (f"https://{self.domain}",) if self.device_id else ()
+        # Browsers send the Origin host in lower case (the check lower-cases it too), so lower-case here as well.
+        return (f"https://{self.domain.lower()}",) if self.device_id else ()
 
     @property
     def domain(self) -> str:
