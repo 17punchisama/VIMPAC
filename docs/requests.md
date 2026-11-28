@@ -20,11 +20,18 @@
 - ยังไม่มี CSRF token (ทางเลือก 2)
 
 ### R3. คำถามที่ต้องการคำตอบ
-- IP ของ client เมื่ออยู่หลัง tunnel: ตอนนี้ rate limit ใช้ `request.client.host` (อาจเป็น IP ของ cloudflared ทั้งหมด จึงใช้ร่วมกัน) จะเชื่อ `CF-Connecting-IP` ไหม (ปลอมได้ถ้าเปิดพอร์ตตรง)
+- IP ของ client เมื่ออยู่หลัง tunnel: ตัดสินแล้ว implement แล้ว ดู R4
 - `time_synced`: ไม่มีวิธีตรวจ NTP โดยไม่รันคำสั่ง shell ตอนนี้อ่านจาก env `VIMPAC_TIME_SYNCED` (ค่าเริ่มต้น false) ต้องการให้ host service รายงานสถานะ sync ผ่าน socket (ขอ infra-devops เพิ่มคำสั่ง `TIME`)?
 - สถานะ `watch` ของเครื่อง: API ยังไม่สร้างค่านี้ (ต้องใช้ logic consecutive windows ของ detector)
 - Overview `stats` (4 ค่า) ส่งเป็น `{}` จนกว่า contracts/features.md จะกำหนดการรวมแกน
 - Raw CSV `/raw`: ตอบ 501 เมื่อมี raw แล้ว เพราะรูปแบบ BLOB และคอลัมน์ยัง TBD
+
+### R4. VIMPAC_TRUSTED_PROXIES (client IP หลัง tunnel)
+- env `VIMPAC_TRUSTED_PROXIES` = รายการ CIDR คั่นด้วย comma ของ proxy ที่เชื่อ header `CF-Connecting-IP` (เช่น subnet ของ compose ที่ cloudflared อยู่) ว่างหรือไม่ตั้ง = ไม่เชื่อใคร
+- ใช้ TCP peer (`request.client.host`) เสมอ; ถ้า peer อยู่ใน CIDR ที่เชื่อ และ header มีค่าเดียวที่เป็น IP ถูกต้อง จึงใช้ค่า header เป็นคีย์ของ rate limit (global และ login) มิฉะนั้นใช้ peer; ไม่อ่าน `X-Forwarded-For` เลย
+- ปฏิเสธตอน start: CIDR ผิดรูปแบบ หรือกว้างเกิน (IPv4 ต่ำกว่า /8, IPv6 ต่ำกว่า /32 รวม 0.0.0.0/0 และ ::/0) ข้อความ error ไม่แสดงค่าที่ใส่มา
+- lockout เป็นรายผู้ใช้ (ไม่ผูก IP) และ audit_log ไม่เก็บ IP จึงไม่มีจุดอื่นที่ใช้ client address
+- infra-devops: ตั้ง `VIMPAC_TRUSTED_PROXIES` เป็น subnet ที่ pin ไว้ใน compose (ไม่ใช่ 0.0.0.0/0)
 
 ## ถึง sensor-signal
 - implement protocol ใน `apps/api/app/interfaces.py`: `SensorService`, `LiveSource`, `BaselineBuilder` (ร่วมกับ ml-anomaly) แล้ว inject ผ่าน `create_app(settings, Services(...))`
