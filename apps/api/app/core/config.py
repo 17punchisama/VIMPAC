@@ -50,6 +50,11 @@ class Settings:
     retention_days: int = 30  # feature windows, scores, events, raw captures
     retention_interval_seconds: int = 3600
     raw_capture_max_count: int = 200
+    # audit_log bounds (ADR 0005): age applies to time-synced rows only and never removes the newest 1000 rows.
+    audit_retention_days: int = 365
+    audit_max_rows: int = 100_000
+    audit_login_failed_max_rows: int = 10_000  # auth.login_failed rows are capped separately (attacker-controlled)
+    loginfail_max_keys: int = 5_000  # login backoff states kept in `settings`
     recent_window_seconds: int = 60  # a machine with no window newer than this has state no_data
     # Placeholders: real allowed values must be confirmed on the Pi (docs/hardware-checklist.md).
     default_sample_rate_hz: float = 500.0
@@ -95,6 +100,10 @@ class Settings:
             api_rate_limit=i("VIMPAC_API_RATE_LIMIT", d.api_rate_limit),
             retention_days=i("VIMPAC_RETENTION_DAYS", d.retention_days),
             raw_capture_max_count=i("VIMPAC_RAW_CAPTURE_MAX_COUNT", d.raw_capture_max_count),
+            audit_retention_days=i("VIMPAC_AUDIT_RETENTION_DAYS", d.audit_retention_days),
+            audit_max_rows=i("VIMPAC_AUDIT_MAX_ROWS", d.audit_max_rows),
+            audit_login_failed_max_rows=i("VIMPAC_AUDIT_LOGIN_FAILED_MAX_ROWS", d.audit_login_failed_max_rows),
+            loginfail_max_keys=i("VIMPAC_LOGINFAIL_MAX_KEYS", d.loginfail_max_keys),
             wifi_socket_path=e.get("WIFI_SOCKET_PATH", d.wifi_socket_path),
             web_dir=e.get("VIMPAC_WEB_DIR", d.web_dir),
             time_synced=_bool(e.get("VIMPAC_TIME_SYNCED"), d.time_synced),

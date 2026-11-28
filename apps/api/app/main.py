@@ -26,7 +26,16 @@ API_PREFIX = "/api/v1"
 
 def run_retention_once(ctx: AppContext) -> dict[str, int]:
     with ctx.db.transaction() as conn:
-        return data.run_retention(conn, ctx.settings.retention_days, ctx.settings.raw_capture_max_count)
+        st = ctx.settings
+        return data.run_retention(
+            conn,
+            st.retention_days,
+            st.raw_capture_max_count,
+            audit_days=st.audit_retention_days,
+            audit_max_rows=st.audit_max_rows,
+            login_failed_max_rows=st.audit_login_failed_max_rows,
+            loginfail_max_keys=st.loginfail_max_keys,
+        )
 
 
 async def _retention_loop(ctx: AppContext) -> None:
