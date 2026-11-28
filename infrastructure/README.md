@@ -44,6 +44,12 @@ WARNING: while it runs, the dashboard is reachable from the whole internet by an
   `bash scripts/quick-tunnel.sh url`. The URL is never written to a file.
 - Stop: `make quick-tunnel-down` (removes the tunnel container and recreates the app with an empty origin list).
 - Validate without network: `make quick-tunnel-config`.
+- Dev/demo without a sensor (for example Docker Desktop on a dev PC): `VIMPAC_NO_SENSOR=1 make quick-tunnel-up`
+  (also for `url` and `down`). This adds `docker-compose.no-sensor.yml`, which removes the `/dev/i2c-1` mapping
+  (and any `group_add`) from `app` with the Compose `!reset` tag (needs Compose >= 2.24.4). Without a sensor the
+  API runs with null services and serves no live data. Dev/demo only: never use it on the real Pi, whose
+  behaviour is defined by the unchanged base file. Manual start: `docker compose -f infrastructure/docker-compose.yml
+  -f infrastructure/docker-compose.no-sensor.yml up -d app`.
 - Token guard: the named tunnel's `${CLOUDFLARED_TUNNEL_TOKEN:?}` guard is unchanged. Compose interpolates the
   whole base file, so the script passes a non-secret placeholder and the override moves the named `cloudflared`
   service behind the `named-tunnel` profile; only `app` and `cloudflared-quick` are started, by name.

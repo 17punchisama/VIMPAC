@@ -1,0 +1,9 @@
+# DEV/DEMO ONLY: start the app on a machine without an MPU6050 (for example Docker Desktop on a dev PC).
+# Removes the I2C device mapping (and any i2c group_add) from the app service, because Docker refuses to
+# start a container that maps a missing /dev/i2c-1. Without a sensor the API runs with null services and
+# serves no live data. Do NOT use on the real Pi: the base file stays the source of truth there.
+# Needs Docker Compose >= 2.24.4 for the !reset tag (tested with 2.40). Put this file LAST in the -f list.
+services:
+  app:
+    devices: !reset []
+    group_add: !reset []
