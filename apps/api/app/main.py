@@ -8,7 +8,7 @@ from typing import AsyncIterator, Awaitable, Callable
 
 from fastapi import FastAPI, Request, Response
 
-from app.api.deps import AppContext
+from app.api.deps import STATE_CHANGING, AppContext, origin_allowed
 from app.api.routes import auth, device, machines
 from app.core.config import Settings
 from app.core.errors import error_response, install_error_handlers
@@ -63,6 +63,8 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     # No /docs, /redoc or /openapi.json: every endpoint except login and health must be authenticated.
     app = FastAPI(title="VIMPAC Device API", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.ctx = ctx
+    if not settings.effective_allowed_origins():
+        log.warning("no allowed origins configured (VIMPAC_ALLOWED_ORIGINS/DEVICE_ID): state-changing requests are rejected")
     install_error_handlers(app)
 
     @app.middleware("http")
@@ -72,6 +74,8 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             return error_response(
                 429, "rate_limited", "too many requests", {"Retry-After": str(settings.api_rate_window_seconds)}
             )
+        if request.method in STATE_CHANGING and not origin_allowed(settings, request.headers.get("origin")):
+            return error_response(403, "forbidden_origin", "origin not allowed")
         response = await call_next(request)
         response.headers.setdefault("Cache-Control", "no-store")
         response.headers.setdefault("X-Content-Type-Options", "nosniff")

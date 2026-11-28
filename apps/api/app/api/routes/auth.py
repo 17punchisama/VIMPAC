@@ -51,7 +51,7 @@ def login(body: LoginRequest, request: Request, ctx: AppContext = Depends(get_ct
         # Raised after the transaction so the failure counter is committed, not rolled back.
         raise ApiError(401, "invalid_credentials", "invalid username or password")
     resp = JSONResponse(out)
-    # TODO(ADR 0004): undecided. Simplest safe default: HttpOnly + SameSite=Strict, Secure opt-in via env.
+    # ADR 0004: HttpOnly + SameSite=Strict; Secure on by default (env switch for local http development only).
     resp.set_cookie(
         COOKIE_NAME,
         sid,

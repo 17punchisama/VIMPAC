@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
-from app.api.deps import AppContext, get_ctx, require_user, ws_user
+from app.api.deps import AppContext, origin_allowed, get_ctx, require_user, ws_user
 from app.api.schemas import (
     DeviceInfo,
     DeviceStatus,
@@ -172,6 +172,9 @@ ws_router = APIRouter()
 @ws_router.websocket("/live")
 async def live_ws(ws: WebSocket) -> None:
     ctx: AppContext = ws.app.state.ctx
+    if not origin_allowed(ctx.settings, ws.headers.get("origin")):
+        await ws.close(code=1008)  # ADR 0004: rejected before accept => HTTP 403
+        return
     user = await ws_user(ctx, ws)
     if user is None:
         await ws.close(code=1008)  # before accept: the client sees a rejected upgrade (HTTP 403)

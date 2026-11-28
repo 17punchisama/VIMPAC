@@ -11,6 +11,18 @@ def _bool(value: str | None, default: bool) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _parse_origins(raw: str) -> tuple[str, ...]:
+    out: list[str] = []
+    for item in raw.split(","):
+        item = item.strip().lower()
+        if not item:
+            continue
+        if "*" in item or not (item.startswith("https://") or item.startswith("http://")) or item.count("/") != 2:
+            raise ValueError("VIMPAC_ALLOWED_ORIGINS entries must be exact origins like https://name.vimpac.site")
+        out.append(item)
+    return tuple(out)
+
+
 @dataclass(frozen=True)
 class Settings:
     db_path: str = "/data/vimpac.db"
@@ -18,9 +30,11 @@ class Settings:
     port: int = 8000
     device_id: str = ""
     session_ttl_seconds: int = 8 * 3600
-    # TODO(ADR 0004, undecided): cookie flags / Origin check / CSRF token. Simplest safe default only:
-    # HttpOnly + SameSite=Strict; Secure is opt-in because the LAN fallback is plain HTTP.
-    cookie_secure: bool = False
+    # ADR 0004 option 1: cookie is HttpOnly + SameSite=Strict + Secure. Secure may be disabled ONLY for
+    # local plain-HTTP development (VIMPAC_COOKIE_SECURE=false).
+    cookie_secure: bool = True
+    # Exact-match allowed Origins (scheme://host[:port]) for state-changing requests and /live. No wildcard.
+    allowed_origins: tuple[str, ...] = ()
     login_max_failures: int = 5
     login_lockout_seconds: int = 900
     login_rate_limit: int = 10  # attempts per window per client IP
@@ -38,6 +52,12 @@ class Settings:
     wifi_socket_path: str = "/run/vimpac/wifi.sock"
     time_synced: bool = False  # conservative: unsynced until a trusted source says otherwise
 
+    def effective_allowed_origins(self) -> tuple[str, ...]:
+        """Configured origins; falls back to this device's own https origin when only DEVICE_ID is set."""
+        if self.allowed_origins:
+            return self.allowed_origins
+        return (f"https://{self.domain}",) if self.device_id else ()
+
     @property
     def domain(self) -> str:
         return f"{self.device_id}.vimpac.site" if self.device_id else ""
@@ -51,13 +71,15 @@ class Settings:
             raw = e.get(key)
             return int(raw) if raw not in (None, "") else default
 
+        origins = _parse_origins(e.get("VIMPAC_ALLOWED_ORIGINS", ""))
         return cls(
+            allowed_origins=origins,
             db_path=e.get("VIMPAC_DB_PATH", d.db_path),
             host=e.get("VIMPAC_HOST", d.host),
             port=i("VIMPAC_PORT", d.port),
             device_id=e.get("DEVICE_ID", d.device_id),
             session_ttl_seconds=i("VIMPAC_SESSION_TTL_SECONDS", d.session_ttl_seconds),
-            cookie_secure=_bool(e.get("VIMPAC_COOKIE_SECURE"), d.cookie_secure),
+            cookie_secure=_bool(e.get("VIMPAC_COOKIE_SECURE"), True),
             login_max_failures=i("VIMPAC_LOGIN_MAX_FAILURES", d.login_max_failures),
             login_lockout_seconds=i("VIMPAC_LOGIN_LOCKOUT_SECONDS", d.login_lockout_seconds),
             login_rate_limit=i("VIMPAC_LOGIN_RATE_LIMIT", d.login_rate_limit),

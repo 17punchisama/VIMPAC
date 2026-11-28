@@ -55,3 +55,15 @@ def client_ip(request: Request) -> str:
     # TODO: behind the tunnel every request may share cloudflared's IP; trusting X-Forwarded-For /
     # CF-Connecting-IP needs a decision (spoofable if the port is exposed). Not trusted for now.
     return request.client.host if request.client else "unknown"
+
+
+STATE_CHANGING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+def origin_allowed(settings: Settings, origin: str | None) -> bool:
+    """ADR 0004: exact match against the configured origins. A missing Origin is rejected (fail closed):
+    browsers always send Origin on cross-site POST/PUT/PATCH/DELETE and on WebSocket upgrades, so only
+    non-browser clients omit it and they can send the header explicitly. An empty allowed list rejects all."""
+    if not origin:
+        return False
+    return origin.strip().lower() in settings.effective_allowed_origins()
