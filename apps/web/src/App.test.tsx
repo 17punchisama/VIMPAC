@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { App } from './App';
@@ -174,7 +174,10 @@ describe('machine tabs', () => {
   it('baseline: ML detector shows the active model name and version', async () => {
     setup('normal', '#/m/1/baseline');
     await login();
-    await userEvent.click(await screen.findByRole('button', { name: 'ML' }));
+    // The chip is rendered disabled until the detector settings arrive; clicking it earlier is a silent no-op.
+    const ml = await screen.findByRole('button', { name: 'ML' });
+    await waitFor(() => expect(ml).toBeEnabled());
+    await userEvent.click(ml);
     expect(await screen.findByText('โมเดลที่ใช้งาน: model.onnx · version 0.1.0')).toBeInTheDocument();
   });
 
