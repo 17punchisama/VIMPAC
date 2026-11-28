@@ -7,7 +7,7 @@ from app.analysis import FeatureParams, IncompleteWindowError, WindowSpec, Windo
 from app.analysis.spectrum import compute_spectrum, hann, remove_dc
 from app.analysis.windowing import Window
 from app.sensor import MockSource, ReplaySource
-from app.sensor.limits import usable_max_frequency_hz
+from app.sensor import SensorConfig
 
 from .test_sources import FIXTURES
 
@@ -15,6 +15,10 @@ FS = 1000.0
 N = 512
 BIN = FS / N  # 1.953125 Hz
 EDGES = (0.0, 50.0, 100.0, 150.0, 260.0)
+
+
+def fx(window, p, sensor=None):
+    return extract_features(window, p, sensor=sensor)
 
 
 def params(**kw):
@@ -84,13 +88,13 @@ def test_feature_order_and_count():
         "x_band_energy_0", "x_band_energy_1", "x_band_energy_2", "x_band_energy_3",
     ]
     assert names[9].startswith("y_") and names[18].startswith("z_") and names[-1] == "z_band_energy_3"
-    assert extract_features(win(np.stack([tone(0.1, 10)] * 3)), p).names == tuple(names)
+    assert fx(win(np.stack([tone(0.1, 10)] * 3)), p).names == tuple(names)
 
 
 def test_sine_features_match_theory():
     k, amp, off = 64, 0.3, 0.7  # 125 Hz, bin-centred, with a DC offset that must be removed
     data = np.stack([tone(amp, k, off), tone(amp / 2, 32, 1.0), tone(amp * 2, 100)])
-    fv = extract_features(win(data), params()).as_dict()
+    fv = fx(win(data), params()).as_dict()
     assert fv["x_rms"] == pytest.approx(amp / np.sqrt(2), rel=1e-9)
     assert fv["x_peak"] == pytest.approx(amp, rel=1e-3)  # sampled peak slightly under amp
     assert fv["x_crest_factor"] == pytest.approx(np.sqrt(2), rel=1e-3)
@@ -108,8 +112,8 @@ def test_sine_features_match_theory():
 def test_kurtosis_definitions_differ_by_three():
     rng = np.random.default_rng(0)
     data = rng.normal(size=(3, N))
-    p = extract_features(win(data), params(kurtosis_definition="pearson")).as_dict()["x_kurtosis"]
-    e = extract_features(win(data), params(kurtosis_definition="excess")).as_dict()["x_kurtosis"]
+    p = fx(win(data), params(kurtosis_definition="pearson")).as_dict()["x_kurtosis"]
+    e = fx(win(data), params(kurtosis_definition="excess")).as_dict()["x_kurtosis"]
     assert p - e == pytest.approx(3.0, abs=1e-12)
     assert p == pytest.approx(3.0, abs=0.5)  # Gaussian
     ref = np.mean((data[0] - data[0].mean()) ** 4) / np.var(data[0]) ** 2
@@ -120,7 +124,7 @@ def test_time_domain_features_use_unwindowed_signal():
     # an impulse near the window edge: Hann would crush it, time-domain peak must not be affected
     x = np.zeros(N)
     x[1] = 1.0
-    fv = extract_features(win(np.stack([x] * 3)), params()).as_dict()
+    fv = fx(win(np.stack([x] * 3)), params()).as_dict()
     mean = 1.0 / N
     assert fv["x_peak"] == pytest.approx(1.0 - mean, rel=1e-12)
     assert fv["x_rms"] == pytest.approx(np.sqrt(np.mean((x - mean) ** 2)), rel=1e-12)
@@ -128,7 +132,7 @@ def test_time_domain_features_use_unwindowed_signal():
 
 def test_degenerate_constant_signal_uses_named_value():
     data = np.full((3, N), 0.5)
-    fv = extract_features(win(data), params(degenerate_value=-1.0)).as_dict()
+    fv = fx(win(data), params(degenerate_value=-1.0)).as_dict()
     assert fv["x_rms"] == 0.0 and fv["x_peak"] == 0.0
     assert fv["x_crest_factor"] == -1.0 and fv["x_kurtosis"] == -1.0 and fv["x_dominant_frequency"] == -1.0
     assert all(np.isfinite(list(fv.values())))
@@ -136,12 +140,12 @@ def test_degenerate_constant_signal_uses_named_value():
 
 def test_dominant_frequency_excludes_dc_bin():
     # tiny tone on a large offset: after DC removal bin 0 is ~0, dominant must be the tone
-    fv = extract_features(win(np.stack([tone(0.001, 20, 5.0)] * 3)), params()).as_dict()
+    fv = fx(win(np.stack([tone(0.001, 20, 5.0)] * 3)), params()).as_dict()
     assert fv["x_dominant_frequency"] == pytest.approx(20 * BIN)
 
 
 def test_incomplete_window_flagged_and_refused_for_model():
-    fv = extract_features(win(np.stack([tone(0.1, 10)] * 3), complete=False), params())
+    fv = fx(win(np.stack([tone(0.1, 10)] * 3), complete=False), params())
     assert fv.complete is False and fv.model_eligible is False
     with pytest.raises(IncompleteWindowError):
         fv.to_model_input()
@@ -150,13 +154,13 @@ def test_incomplete_window_flagged_and_refused_for_model():
     with pytest.raises(IncompleteWindowError):
         fv.as_dict()
     assert fv.diagnostic_values.shape == (27,)
-    ok = extract_features(win(np.stack([tone(0.1, 10)] * 3)), params())
+    ok = fx(win(np.stack([tone(0.1, 10)] * 3)), params())
     assert ok.to_model_input().shape == (27,)
 
 
 def test_band_edge_above_nyquist_rejected():
     with pytest.raises(ValueError):
-        extract_features(win(np.stack([tone(0.1, 10)] * 3)), params(band_edges_hz=(0.0, 600.0)))
+        fx(win(np.stack([tone(0.1, 10)] * 3)), params(band_edges_hz=(0.0, 600.0)))
 
 
 def test_params_validation_and_no_defaults_for_tbd_items():
@@ -171,17 +175,25 @@ def test_params_validation_and_no_defaults_for_tbd_items():
 
 
 def test_reliable_range_adds_warnings_but_does_not_change_values():
-    rel = usable_max_frequency_hz(2000.0, 0)  # 260 Hz
-    n = 512
-    t = np.arange(n)
-    hi = np.sin(2 * np.pi * 0.4 * t)  # 0.4 * 2000 = 800 Hz, above the sensor bandwidth
-    w = win(np.stack([hi] * 3), fs=2000.0)
-    p = params(band_edges_hz=(0.0, 260.0, 900.0))
-    plain = extract_features(w, p)
-    flagged = extract_features(w, p, reliable_max_hz=rel)
+    cfg = SensorConfig(sample_rate_hz=1000.0, accel_range_g=2, dlpf_cfg=3, i2c_bus=1, i2c_address=0x68)  # bw 44 Hz
+    t = np.arange(512)
+    w = win(np.stack([np.sin(2 * np.pi * 0.1 * t)] * 3))  # 100 Hz, above the 44 Hz bandwidth
+    p = params(band_edges_hz=(0.0, 44.0, 500.0))
+    plain = fx(w, p)
+    flagged = fx(w, p, sensor=cfg)
     np.testing.assert_array_equal(plain.values, flagged.values)
-    assert plain.warnings == () and len(flagged.warnings) == 4
-    assert flagged.reliable_max_hz == 260.0
+    assert flagged.reliable_max_hz == 44.0 and flagged.alias_risk is False
+    assert sum("above reliable range" in m for m in flagged.warnings) == 3 + 1  # 3 axes + band edge
+    assert plain.alias_risk is None and any("not assessed" in m for m in plain.warnings)
+
+
+def test_sensor_argument_is_required_and_must_match_window():
+    w = win(np.stack([tone(0.1, 10)] * 3))
+    with pytest.raises(TypeError):
+        extract_features(w, params())  # type: ignore[call-arg]
+    cfg = SensorConfig(sample_rate_hz=500.0, accel_range_g=2, dlpf_cfg=0, i2c_bus=1, i2c_address=0x68)
+    with pytest.raises(ValueError):
+        fx(w, params(), sensor=cfg)  # window is 1000 Hz
 
 
 def test_end_to_end_replay_imbalance_vs_normal():
@@ -193,7 +205,7 @@ def test_end_to_end_replay_imbalance_vs_normal():
         src = ReplaySource(FIXTURES / f"synthetic_{name}.npz")
         w = Windower(spec, src.sample_rate_hz)
         while (b := src.read_block()) is not None:
-            vecs += [extract_features(x, p).as_dict() for x in w.push(b)]
+            vecs += [fx(x, p).as_dict() for x in w.push(b)]
         assert vecs
         return {k: np.mean([v[k] for v in vecs]) for k in vecs[0]}
 
@@ -213,29 +225,34 @@ def test_deterministic_repeat():
         w = Windower(spec, FS)
         out = []
         while (b := src.read_block()) is not None:
-            out += [extract_features(x, p).values for x in w.push(b)]
+            out += [fx(x, p).values for x in w.push(b)]
         return np.array(out)
 
     np.testing.assert_array_equal(go(), go())
 
 
 def test_feature_vector_is_frozen():
-    fv = extract_features(win(np.stack([tone(0.1, 10)] * 3)), params())
+    fv = fx(win(np.stack([tone(0.1, 10)] * 3)), params())
     with pytest.raises(dataclasses.FrozenInstanceError):
         fv.complete = False  # type: ignore[misc]
 
 
-def test_alias_risk_warning_and_limits():
+def test_alias_prone_setup_always_carries_warning():
     from app.sensor.limits import alias_risk
 
     assert alias_risk(200.0, 0) is True  # bandwidth 260 Hz > Nyquist 100 Hz
     assert alias_risk(1000.0, 0) is False
     assert alias_risk(100.0, 3) is False  # 44 Hz < 50 Hz
+    cfg = SensorConfig(sample_rate_hz=200.0, accel_range_g=2, dlpf_cfg=0, i2c_bus=1, i2c_address=0x68)
     # 150 Hz tone sampled at 200 Hz appears at 50 Hz: only the warning tells the user it may be folded
     t = np.arange(512)
     w = win(np.stack([np.sin(2 * np.pi * 150.0 * t / 200.0)] * 3), fs=200.0)
-    p = params(band_edges_hz=(0.0, 50.0, 100.0))
-    fv = extract_features(w, p, reliable_max_hz=usable_max_frequency_hz(200.0, 0), alias_risk=True)
+    fv = fx(w, params(band_edges_hz=(0.0, 50.0, 100.0)), sensor=cfg)
     assert fv.as_dict()["x_dominant_frequency"] == pytest.approx(50.0, abs=0.4)
-    assert fv.alias_risk and any("aliasing" in m for m in fv.warnings)
-    assert not extract_features(w, p).alias_risk
+    assert fv.alias_risk is True and any("aliasing possible" in m for m in fv.warnings)
+
+
+def test_asdict_and_repr_do_not_expose_incomplete_values():
+    fv = fx(win(np.stack([tone(0.1, 10)] * 3), complete=False), params())
+    assert "values hidden" in repr(fv)
+    assert not isinstance(dataclasses.asdict(fv)["_values"], np.ndarray)

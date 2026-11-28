@@ -175,7 +175,7 @@ def test_pipeline_i2c_source_to_features_across_overflow():
             blk = src.read_block()
             if len(blk) == 0 and not blk.unknown_loss_before:
                 return
-            feats.extend(extract_features(win, params) for win in w.push(blk))
+            feats.extend(extract_features(win, params, sensor=SensorConfig(1000.0, 4, 0, 1, 0x68)) for win in w.push(blk))
             if blk.unknown_loss_before:
                 return
 

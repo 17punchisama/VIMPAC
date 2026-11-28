@@ -17,6 +17,8 @@ import numpy as np
 
 from app.analysis.spectrum import SpectrumScaling, compute_spectrum, remove_dc
 from app.analysis.windowing import Window
+from app.sensor.config import SensorConfig
+from app.sensor.limits import usable_max_frequency_hz
 
 AXES = ("x", "y", "z")
 BASE_FEATURES = ("rms", "peak", "crest_factor", "kurtosis", "dominant_frequency")
@@ -56,10 +58,24 @@ def feature_order(params: FeatureParams) -> list[str]:
     return [f"{ax}_{name}" for ax in AXES for name in per_axis]
 
 
-@dataclass(frozen=True)
+class _Hidden:
+    """Opaque holder so dataclasses.asdict/repr do not print or expose the array of an unchecked vector.
+    Not a security boundary: ``replace(fv, complete=True)`` or ``.array`` still bypass the guard on purpose-built
+    misuse; the guard targets accidental use."""
+
+    __slots__ = ("array",)
+
+    def __init__(self, array: np.ndarray) -> None:
+        self.array = array
+
+    def __repr__(self) -> str:
+        return "<values hidden; use FeatureVector.values / diagnostic_values>"
+
+
+@dataclass(frozen=True, eq=False)
 class FeatureVector:
     names: tuple[str, ...]
-    _values: np.ndarray  # float64, same order as names; access via .values / .diagnostic_values
+    _values: _Hidden  # float64 array, same order as names; access via .values / .diagnostic_values
     window_index: int
     session_id: int
     t_start_s: float
@@ -67,7 +83,7 @@ class FeatureVector:
     complete: bool
     # Highest frequency that can be trusted (min(Nyquist, sensor bandwidth)); never extended.
     reliable_max_hz: float | None = None
-    alias_risk: bool = False
+    alias_risk: bool | None = None  # None = no sensor context given, aliasing not assessed
     unknown_loss: bool = False
     warnings: tuple[str, ...] = field(default_factory=tuple)
 
@@ -77,12 +93,12 @@ class FeatureVector:
         their numbers are not measurements: reading them here raises. Use ``diagnostic_values`` explicitly."""
         if not self.complete:
             raise IncompleteWindowError("values of an incomplete window are not usable; see diagnostic_values")
-        return self._values
+        return self._values.array
 
     @property
     def diagnostic_values(self) -> np.ndarray:
         """Values regardless of completeness. Never show these as measurements or feed them to a model."""
-        return self._values
+        return self._values.array
 
     @property
     def model_eligible(self) -> bool:
@@ -91,7 +107,7 @@ class FeatureVector:
     def to_model_input(self) -> np.ndarray:
         if not self.complete:
             raise IncompleteWindowError("incomplete window must not reach the model or baseline")
-        return self._values
+        return self._values.array
 
     def as_dict(self) -> dict[str, float]:
         return dict(zip(self.names, (float(v) for v in self.values)))
@@ -108,13 +124,23 @@ def _kurtosis(x: np.ndarray, definition: str, degenerate: float) -> float:
 def extract_features(
     window: Window,
     params: FeatureParams,
-    reliable_max_hz: float | None = None,
-    alias_risk: bool = False,
+    *,
+    sensor: SensorConfig | None,
 ) -> FeatureVector:
     """Features for one window. Incomplete windows are still computed (for display) but flagged and refused
-    by ``to_model_input``. ``reliable_max_hz`` (see sensor.limits.usable_max_frequency_hz) only adds warnings;
-    it never changes values. ``alias_risk`` (see sensor.limits.alias_risk) adds a warning that content above
-    Nyquist may be folded into any bin."""
+    by ``values`` / ``to_model_input``.
+
+    ``sensor`` is required (pass None explicitly only when there is no sensor context, e.g. offline data). With a
+    SensorConfig the reliable range and alias risk are derived from it, so an alias-prone setup (bandwidth >
+    Nyquist) always carries the warning; the window's sample rate must match the config. Without it a warning
+    states that aliasing was not assessed. These warnings never change values."""
+    reliable_max_hz: float | None = None
+    alias_risk: bool | None = None
+    if sensor is not None:
+        if abs(sensor.sample_rate_hz - window.sample_rate_hz) > 1e-9:
+            raise ValueError("window sample rate does not match the sensor config")
+        reliable_max_hz = usable_max_frequency_hz(sensor.sample_rate_hz, sensor.dlpf_cfg)
+        alias_risk = sensor.alias_risk
     fs = window.sample_rate_hz
     nyquist = fs / 2.0
     if params.band_edges_hz[-1] > nyquist:
@@ -143,7 +169,9 @@ def extract_features(
         values.extend([rms, peak, crest, kurt, dom, *bands])
         if reliable_max_hz is not None and dom > reliable_max_hz:
             warnings.append(f"{AXES[ax]}_dominant_frequency above reliable range {reliable_max_hz} Hz")
-    if alias_risk:
+    if alias_risk is None:
+        warnings.append("sensor context not provided: aliasing and bandwidth limits were not assessed")
+    elif alias_risk:
         warnings.append(
             f"aliasing possible: sensor bandwidth exceeds Nyquist ({nyquist} Hz); folded content may appear "
             "in any bin"
@@ -152,7 +180,7 @@ def extract_features(
         warnings.append(f"band edges extend above reliable range {reliable_max_hz} Hz")
     return FeatureVector(
         names=tuple(feature_order(params)),
-        _values=np.asarray(values, dtype=np.float64),
+        _values=_Hidden(np.asarray(values, dtype=np.float64)),
         window_index=window.window_index,
         session_id=window.session_id,
         t_start_s=window.t_start_s,
