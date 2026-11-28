@@ -3,7 +3,7 @@
 Every value below comes from the author's recollection of the MPU-6000/6050 datasheet and register map. None
 of it has been re-checked against the datasheet in this repo (it is not vendored), and none of it has been
 measured on hardware. Each entry carries ``verified=False`` until someone checks it; see
-docs/hardware-checklist.md and docs/decisions/0005-sensor-signal-limits.md.
+docs/hardware-checklist.md and docs/decisions/0007-sensor-signal-limits.md.
 
 Nothing here compensates for the limits (no extrapolation, no gain correction above the bandwidth). The
 analysis layer only *reports* them.
@@ -61,6 +61,17 @@ def accel_bandwidth_hz(dlpf_cfg: int) -> float:
         raise ValueError(f"dlpf_cfg must be 0..6, got {dlpf_cfg}") from None
 
 
+def alias_risk(sample_rate_hz: float, dlpf_cfg: int) -> bool:
+    """True when sensor bandwidth > Nyquist. The MPU6050 has no anti-alias filter beyond its DLPF, so content
+    between Nyquist and the bandwidth folds back below Nyquist and cannot be told apart from real content."""
+    return accel_bandwidth_hz(dlpf_cfg) > sample_rate_hz / 2.0
+
+
 def usable_max_frequency_hz(sample_rate_hz: float, dlpf_cfg: int) -> float:
-    """Highest frequency that can be trusted: min(Nyquist, sensor bandwidth). Never extended."""
+    """Upper limit of the range that can be trusted: min(Nyquist, sensor bandwidth). Never extended.
+
+    This is only a ceiling. When ``alias_risk`` is True the range BELOW this value is not clean either (folded
+    content can land anywhere below Nyquist), so callers must also surface the alias warning rather than treat
+    everything under the ceiling as reliable. Prefer a DLPF_CFG whose bandwidth is below fs/2.
+    """
     return min(sample_rate_hz / 2.0, accel_bandwidth_hz(dlpf_cfg))

@@ -1,4 +1,4 @@
-"""Sensor sources. See docs/decisions/0005-sensor-signal-limits.md."""
+"""Sensor sources. See docs/decisions/0007-sensor-signal-limits.md."""
 
 from app.sensor.array_source import ArraySource, MockSource, ReplaySource
 from app.sensor.config import ConfigError, SensorConfig

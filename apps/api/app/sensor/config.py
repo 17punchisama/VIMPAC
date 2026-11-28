@@ -9,6 +9,7 @@ from app.sensor.limits import (
     ACCEL_MAX_OUTPUT_RATE_HZ,
     ACCEL_SAMPLE_BYTES,
     BASE_RATE_HZ_BY_DLPF,
+    alias_risk,
 )
 
 ACCEL_LSB_PER_G = {2: 16384.0, 4: 8192.0, 8: 4096.0, 16: 2048.0}
@@ -43,7 +44,15 @@ class SensorConfig:
                 f"sample_rate_hz must be in (0, {ACCEL_MAX_OUTPUT_RATE_HZ.value}]: the accelerometer does not "
                 "produce new data faster than that"
             )
-        _ = self.sample_rate_divider  # validates that the rate is reachable
+        n = ACCEL_MAX_OUTPUT_RATE_HZ.value / self.sample_rate_hz
+        if abs(n - round(n)) > 1e-6:
+            raise ConfigError(
+                f"sample_rate_hz={self.sample_rate_hz} is not of the form 1000/n (integer n). The accelerometer "
+                "output rate is believed to be 1 kHz regardless of the 8 kHz gyro base, so other rates would "
+                "resample it unevenly. This is pending datasheet verification on hardware "
+                "(docs/hardware-checklist.md); only 1000/n rates are accepted until then."
+            )
+        _ = self.sample_rate_divider  # validates that the divider is reachable
         if not 0 <= self.i2c_address <= 0x7F:
             raise ConfigError("i2c_address must be a 7-bit address")
         if self.fifo_chunk_bytes % ACCEL_SAMPLE_BYTES or not 0 < self.fifo_chunk_bytes <= 32:
@@ -62,6 +71,11 @@ class SensorConfig:
                 f"(base {BASE_RATE_HZ_BY_DLPF[self.dlpf_cfg]} Hz / (1+div), div 0..255)"
             )
         return div
+
+    @property
+    def alias_risk(self) -> bool:
+        """True when the analog bandwidth exceeds Nyquist: content above fs/2 is then folded into the spectrum."""
+        return alias_risk(self.sample_rate_hz, self.dlpf_cfg)
 
     @property
     def lsb_per_g(self) -> float:
