@@ -78,6 +78,7 @@ class Windower:
         self._quality = quality
         self.session_id = 0
         self.session_breaks = 0
+        self._src_offset = 0  # source start_index - session index (see module doc)
         self._start_session()
 
     def _start_session(self) -> None:
@@ -86,7 +87,7 @@ class Windower:
         self._valid = np.empty(0, dtype=bool)
         self._buf_start = 0  # session index of _buf[0]
         self._window_index = 0
-        self._expected_index = 0
+        self._expected_index = 0  # session index of the next sample
         self._session_samples = 0  # samples (delivered or zero-filled) seen in this session
 
     def _break_session(self, unknown: bool) -> list[Window]:
@@ -117,17 +118,19 @@ class Windower:
                 raise ValueError("block after an unknown loss must restart at start_index 0")
             out += self._break_session(unknown=True)
             broke = True
-            self._expected_index = 0
+            self._src_offset = 0
         lost = block.lost_before
         if lost > self._max_gap:
             if not broke:
                 out += self._break_session(unknown=False)
             broke = True
             lost = 0
-        if not broke and block.start_index != self._expected_index + lost:
+            self._src_offset = block.start_index  # new session starts at this block's first sample
+        session_start = block.start_index - self._src_offset
+        if not broke and session_start != self._expected_index + lost:
             raise ValueError(
                 f"block start_index {block.start_index} inconsistent with expected "
-                f"{self._expected_index} + lost {lost}"
+                f"{self._expected_index + self._src_offset} + lost {lost}"
             )
         if lost > 0:
             self._append(np.zeros((lost, 3)), np.zeros(lost, dtype=bool))

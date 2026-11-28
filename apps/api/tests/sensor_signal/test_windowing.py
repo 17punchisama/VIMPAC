@@ -176,3 +176,47 @@ def test_session_break_counters_agree_for_both_break_kinds():
     s = q.snapshot()
     assert w.session_breaks == s.session_breaks == 2
     assert s.unknown_loss_events == 1 and s.incomplete_windows == 2
+
+
+def test_blocks_after_known_gap_break_continue_in_new_session():
+    w = Windower(WindowSpec(8, 4), 100.0, max_gap_fill_samples=5)
+    a = w.push(SampleBlock(np.ones((10, 3)), 0))
+    b = w.push(SampleBlock(np.ones((10, 3)), 60, lost_before=50))  # source index keeps counting
+    c = w.push(SampleBlock(np.ones((10, 3)), 70))
+    d = w.push(SampleBlock(np.ones((10, 3)), 80))
+    assert [x.window_index for x in a] == [0]
+    assert b[0].session_id == 0 and not b[0].complete  # closing window of session 0
+    new = b[1:] + c + d  # 30 samples in session 1, size 8, hop 4 -> 6 windows
+    assert [(x.session_id, x.window_index, x.start_sample) for x in new] == [
+        (1, i, 4 * i) for i in range(6)
+    ]
+    assert all(x.complete for x in b[1:] + c + d)
+    assert w.session_breaks == 1
+    with pytest.raises(ValueError):  # continuity is still enforced inside the new session
+        w.push(SampleBlock(np.ones((10, 3)), 999))
+
+
+def test_blocks_after_unknown_loss_continue_in_new_session():
+    w = Windower(WindowSpec(8, 4), 100.0)
+    w.push(SampleBlock(np.ones((10, 3)), 0))
+    closing = w.push(SampleBlock(np.empty((0, 3)), 0, unknown_loss_before=True, overflow=True))
+    assert len(closing) == 1 and closing[0].unknown_loss
+    got = []
+    start = 0
+    for _ in range(3):
+        got += w.push(SampleBlock(np.ones((10, 3)), start))
+        start += 10
+    assert [(x.session_id, x.window_index) for x in got] == [(1, i) for i in range(len(got))]
+    assert len(got) == 6 and all(x.complete for x in got)
+    # a gap inside the new session still lines up with session indices
+    got = w.push(SampleBlock(np.ones((10, 3)), 30 + 3, lost_before=3))
+    assert any(not x.complete for x in got)
+
+
+def test_second_gap_after_known_gap_break_uses_rebased_indices():
+    w = Windower(WindowSpec(8, 0), 100.0, max_gap_fill_samples=5)
+    w.push(SampleBlock(np.ones((8, 3)), 0))
+    w.push(SampleBlock(np.ones((8, 3)), 108, lost_before=100))  # break, offset = 108
+    out = w.push(SampleBlock(np.ones((8, 3)), 118, lost_before=2))  # small gap, source idx 108+8+2
+    assert len(out) == 1 and not out[0].complete and out[0].invalid_samples == 2
+    assert (out[0].session_id, out[0].window_index, out[0].start_sample) == (1, 1, 8)
