@@ -17,6 +17,9 @@ services:
       # The API trusts CF-Connecting-IP for rate limiting only when the TCP peer is inside this list. It must
       # equal the subnet of the "vimpac" network below. Not a secret; set inline so it works without .env.
       - VIMPAC_TRUSTED_PROXIES=10.89.77.0/24
+      # Exact public origin allowed to make state-changing requests (ADR 0004). Empty = every such request is
+      # refused (fail closed). Normally empty; scripts/quick-tunnel.sh sets it to the random quick-tunnel URL.
+      - VIMPAC_ALLOWED_ORIGINS=${VIMPAC_ALLOWED_ORIGINS:-}
     networks:
       - vimpac
     ports:
