@@ -54,3 +54,7 @@
 | `smbus2` ติดตั้งใน image และ `open_smbus2_bus` ทำงานบน Pi (ยังไม่เคยรัน) | ยังไม่ได้ทดสอบ | [ ] |
 | การใช้ RAM/CPU ของ pipeline (window x FFT) ที่ขนาดหน้าต่างและ rate จริง | TBD | [ ] |
 | Fixture เป็น synthetic ทั้งหมด ต้องบันทึกข้อมูลจริงจาก MPU6050 (ทั้งเครื่องปกติและจำลองผิดปกติ) มาแทนก่อนใช้ประเมินโมเดล | ยังไม่มี | [ ] |
+| Accelerometer output rate เป็น 1 kHz เสมอ (แม้ gyro base 8 kHz เมื่อ DLPF_CFG=0)? โค้ดรับเฉพาะ sample rate = 1000/n จนกว่าจะยืนยัน; ถ้ายืนยันว่า rate อื่นได้ ต้องแก้ `SensorConfig` | รอดาต้าชีต/วัดจริง | [ ] |
+| ค่า `rate_tolerance_ppm` ของ `QualityTracker` (เกณฑ์ `rate_suspect` สำหรับ sample หายแบบเงียบ) ต้องกำหนดจากความแม่นของ clock จริงและ jitter ของ host; software พิสูจน์ silent loss ไม่ได้ | TBD | [ ] |
+| DLPF_CFG ที่เลือกให้ bandwidth < sample_rate/2 (เลี่ยง alias); ถ้าไม่ใช่ `alias_risk=True` และ feature จะมี warning | ต้องเลือกค่า config | [ ] |
+| Index 0 ของ session คือ sample แรกหลังเปิด FIFO ห่างจาก epoch ที่ใช้ sync ได้ไม่เกินช่วง polling (สำคัญถ้าต้องการเวลา absolute ละเอียด) | ยังไม่ได้วัด | [ ] |
