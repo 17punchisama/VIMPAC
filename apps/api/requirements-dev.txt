@@ -1,0 +1,5 @@
+# Development and test dependencies (not installed in the image). Owner: backend-api.
+-r requirements.txt
+pytest>=8,<10
+httpx>=0.28.1,<0.29   # required by fastapi.testclient
+ruff>=0.17.6,<0.18    # linter and formatter

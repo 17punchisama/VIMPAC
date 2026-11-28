@@ -1,4 +1,5 @@
 """Login, logout, current user, user management."""
+
 from __future__ import annotations
 
 import json
@@ -12,12 +13,13 @@ from fastapi.responses import JSONResponse
 from app.api.deps import COOKIE_NAME, AppContext, client_ip, get_ctx, require_user
 from app.api.schemas import CreateUserRequest, LoginRequest, User
 from app.core.errors import ApiError
-from app.core.security import DUMMY_HASH, hash_password, hash_session_id, new_session_id, verify_password
+from app.core.security import DUMMY_HASH, hash_password, hash_session_id, needs_rehash, new_session_id, verify_password
 from app.repositories import audit, loginguard
 from app.repositories import users as users_repo
 
 public = APIRouter(tags=["auth"])
 protected = APIRouter(dependencies=[Depends(require_user)])
+
 
 def _user_out(row: Any) -> dict[str, Any]:
     return {"id": row["id"], "username": row["username"], "created_at": row["created_at"]}
@@ -45,10 +47,13 @@ def login(body: LoginRequest, request: Request, ctx: AppContext = Depends(get_ct
     # 3) short write transaction
     sid = ""
     out: dict[str, Any] = {}
+    new_hash = hash_password(body.password) if success and needs_rehash(row["password_hash"]) else None
     if success:
         try:
             with ctx.db.transaction() as conn:
                 loginguard.clear(conn, body.username, ip)
+                if new_hash is not None:  # upgrade legacy/outdated hash (only if unchanged since it was read)
+                    users_repo.rehash_password(conn, row["id"], row["password_hash"], new_hash)
                 sid = new_session_id()
                 users_repo.create_session(conn, hash_session_id(sid), row["id"], s.session_ttl_seconds)
                 audit.write(conn, row["id"], "auth.login", target=row["username"], time_synced=_synced(ctx))
@@ -95,8 +100,12 @@ def _record_failure(ctx: AppContext, conn: sqlite3.Connection, username: str, ip
         state["ac"] = detail_count
     else:
         state["ar"] = audit.write(
-            conn, row["id"] if row is not None else None, "auth.login_failed", target=safe_name,
-            detail=detail, time_synced=_synced(ctx),
+            conn,
+            row["id"] if row is not None else None,
+            "auth.login_failed",
+            target=safe_name,
+            detail=detail,
+            time_synced=_synced(ctx),
         )
         state["aw"], state["ac"] = now, 1
     loginguard.put(conn, username, ip, state, now)

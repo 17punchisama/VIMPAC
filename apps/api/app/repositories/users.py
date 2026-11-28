@@ -1,4 +1,5 @@
 """Users and sessions."""
+
 from __future__ import annotations
 
 import sqlite3
@@ -42,6 +43,15 @@ def reset_failure_columns(conn: sqlite3.Connection, user_id: int) -> None:
 
 def set_password_hash(conn: sqlite3.Connection, user_id: int, password_hash: str) -> None:
     conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (password_hash, user_id))
+
+
+def rehash_password(conn: sqlite3.Connection, user_id: int, old_hash: str, new_hash: str) -> bool:
+    return (
+        conn.execute(
+            "UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?", (new_hash, user_id, old_hash)
+        ).rowcount
+        > 0
+    )
 
 
 def delete_user_sessions(conn: sqlite3.Connection, user_id: int) -> int:

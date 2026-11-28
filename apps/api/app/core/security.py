@@ -1,9 +1,10 @@
 """Password hashing and session tokens.
 
-Hashing uses hashlib.scrypt from the standard library because argon2/bcrypt need a new dependency that
-is awaiting user approval (docs/requests.md). The stored format is self-describing ("scrypt$...") so a
-later switch to argon2/bcrypt can verify old hashes and rehash on login.
+New hashes are argon2id (argon2-cffi defaults, PHC string "$argon2id$..."). Older hashes in the
+self-describing "scrypt$..." format (stdlib) still verify and are upgraded to argon2id on the next
+successful login (see needs_rehash).
 """
+
 from __future__ import annotations
 
 import base64
@@ -11,22 +12,20 @@ import hashlib
 import hmac
 import secrets
 
-_N, _R, _P = 2**14, 8, 1
-_DKLEN = 32
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
+
+_ARGON2 = PasswordHasher()  # argon2id with the library's current recommended parameters
+
+# Legacy scrypt parameters (verification of old hashes only).
 _MAXMEM = 64 * 1024 * 1024
 
 
-def _b64(raw: bytes) -> str:
-    return base64.b64encode(raw).decode("ascii")
-
-
 def hash_password(password: str) -> str:
-    salt = secrets.token_bytes(16)
-    dk = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=_N, r=_R, p=_P, dklen=_DKLEN, maxmem=_MAXMEM)
-    return f"scrypt${_N}${_R}${_P}${_b64(salt)}${_b64(dk)}"
+    return _ARGON2.hash(password)
 
 
-def verify_password(password: str, stored: str) -> bool:
+def _verify_scrypt(password: str, stored: str) -> bool:
     try:
         scheme, n, r, p, salt_b64, dk_b64 = stored.split("$")
         if scheme != "scrypt":
@@ -39,6 +38,27 @@ def verify_password(password: str, stored: str) -> bool:
     except (ValueError, TypeError):
         return False
     return hmac.compare_digest(dk, expected)
+
+
+def verify_password(password: str, stored: str) -> bool:
+    if stored.startswith("$argon2"):
+        try:
+            return _ARGON2.verify(stored, password)
+        except (VerificationError, InvalidHashError):
+            return False
+    if stored.startswith("scrypt$"):
+        return _verify_scrypt(password, stored)
+    return False
+
+
+def needs_rehash(stored: str) -> bool:
+    """True for legacy scrypt hashes and for argon2 hashes made with outdated parameters."""
+    if stored.startswith("$argon2"):
+        try:
+            return _ARGON2.check_needs_rehash(stored)
+        except InvalidHashError:
+            return True
+    return True
 
 
 # Verified against when the username does not exist, so response time does not reveal valid usernames.

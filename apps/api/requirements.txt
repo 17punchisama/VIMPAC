@@ -1,5 +1,7 @@
-# VIMPAC API dependencies. Owner: backend-api.
-# Only packages named in docs/architecture/mvp.md. Anything else needs user approval: see docs/requests.md.
-fastapi>=0.110,<1
-uvicorn>=0.25,<1
-pydantic>=2.5,<3
+# VIMPAC API runtime dependencies. Owner: backend-api (other agents add their own lines below).
+# Ranges are pinned to the versions the tests were run with (minor series); widen only after re-running tests.
+fastapi>=0.133.1,<0.134
+uvicorn>=0.25.0,<0.26
+websockets>=12.0,<13        # WebSocket support for uvicorn (/live)
+pydantic>=2.12.5,<2.13
+argon2-cffi>=25.1.0,<26     # password hashing (argon2id)
