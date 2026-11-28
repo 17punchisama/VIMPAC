@@ -6,7 +6,11 @@ services:
     build:
       context: ../apps/api
     image: vimpac-api:local
-    env_file: ../.env
+    env_file:
+      # required: false (Compose >= 2.24) so `config` works on a fresh checkout/CI without .env. Safe: the app
+      # has no secrets of its own, and cloudflared's ":?" guard still aborts a real run without a token.
+      - path: ../.env
+        required: false
     environment:
       # Fixed host-service socket for Wi-Fi commands (contract for backend-api). Not a secret.
       - WIFI_SOCKET_PATH=/run/vimpac/wifi.sock
