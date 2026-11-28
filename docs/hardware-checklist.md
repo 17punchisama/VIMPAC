@@ -33,3 +33,4 @@
 | compose `ports` ผูก `127.0.0.1:8000` แล้ว (เข้า LAN ไม่ได้โดยตั้งใจ) ถ้าต้องการ LAN ให้ผู้ใช้ตัดสินหลัง ADR 0004 | ผูก loopback แล้ว | [ ] |
 | `cloudflare/cloudflared:2026.11.2` มี image arm64 และรันบน Pi 5 ได้ (ตรวจ manifest แล้ว ยังไม่ได้รัน) | ยังไม่ได้ทดสอบบน Pi | [ ] |
 | `docker buildx build --platform linux/arm64 apps/api` สำเร็จบน Docker Desktop (QEMU) | สำเร็จ 2026-11-28 (ยังไม่ได้รัน container arm64) | [ ] |
+| Quick tunnel (`make quick-tunnel-up`): cloudflared พิมพ์ URL `https://<words>.trycloudflare.com` ในรูปแบบที่ `scripts/quick-tunnel.sh` อ่านได้, `read_only: true` ใช้ได้, WebSocket/live view ผ่าน quick tunnel ได้หรือไม่, ชื่อตัวแปร `VIMPAC_ALLOWED_ORIGINS` ตรงกับโค้ดแอป | ยังไม่ได้ทดสอบ (ยังไม่เคยติดต่อ Cloudflare) | [ ] |

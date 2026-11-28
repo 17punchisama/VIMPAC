@@ -1,5 +1,5 @@
 # Owner: infra-devops. App targets stay placeholders until app code exists.
-.PHONY: dev test lint build-arm64 check-secrets compose-config compose-config-real
+.PHONY: dev test lint build-arm64 check-secrets compose-config compose-config-real quick-tunnel-up quick-tunnel-down quick-tunnel-config
 
 dev:
 	@echo "placeholder: no app code yet"
@@ -8,6 +8,7 @@ dev:
 test:
 	python -m unittest discover -s tools -p "test_*.py"
 	bash scripts/test-check-secrets.sh
+	bash scripts/test-quick-tunnel.sh
 	@echo "note: apps/api tests do not exist yet"
 
 lint:
@@ -32,3 +33,15 @@ compose-config-real:
 
 check-secrets:
 	@bash scripts/check-secrets.sh
+
+# Quick tunnel: TEMPORARY exposure of the dashboard to the internet at a random trycloudflare.com URL.
+# quick-tunnel-up contacts Cloudflare and publishes the dashboard: run it only when you mean to.
+quick-tunnel-up:
+	@bash scripts/quick-tunnel.sh up
+
+quick-tunnel-down:
+	@bash scripts/quick-tunnel.sh down
+
+# Validation only: dummy values, no network, no containers.
+quick-tunnel-config:
+	@bash scripts/quick-tunnel-config.sh
