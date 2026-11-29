@@ -1,0 +1,30 @@
+# Quick tunnel override (temporary, random https://<words>.trycloudflare.com URL, no account, no token).
+# Use ONLY through scripts/quick-tunnel.sh (make quick-tunnel-up / quick-tunnel-down). Never started by default.
+#
+# Why an override and not a separate stack: it must reuse the base "app" service and the pinned "vimpac" network
+# (10.89.77.0/24) so the app trusts CF-Connecting-IP from this container (VIMPAC_TRUSTED_PROXIES).
+#
+# Token guard: the base file keeps its ":?" guard on CLOUDFLARED_TUNNEL_TOKEN untouched. Compose interpolates
+# the whole base file even for services that are not started, so the script exports a NON-SECRET placeholder
+# for that variable. This is safe because the named "cloudflared" service is moved to a profile below that is
+# never enabled here, and the script only starts "app" and "cloudflared-quick" by name.
+services:
+  cloudflared:
+    # Never started in the quick-tunnel flow, even by a stray `up` without service names.
+    profiles: ["named-tunnel"]
+
+  cloudflared-quick:
+    # Same pinned tag as the named tunnel in docker-compose.yml. Keep them in sync.
+    image: cloudflare/cloudflared:2026.11.2
+    command: tunnel --no-autoupdate --url http://app:8000
+    networks:
+      - vimpac
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      - app
+    # Temporary by design: do not come back after a reboot or crash. No ports, no devices, no volumes.
+    restart: "no"

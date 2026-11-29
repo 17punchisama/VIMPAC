@@ -4,16 +4,31 @@
 services:
   app:
     build:
-      context: ../apps/api
+      # Repo root: the image also builds apps/web. The root .dockerignore is an allowlist (no .env/.git/.claude).
+      context: ..
+      dockerfile: apps/api/Dockerfile
     image: vimpac-api:local
-    env_file: ../.env
+    env_file:
+      # required: false (Compose >= 2.24) so `config` works on a fresh checkout/CI without .env. Safe: the app
+      # has no secrets of its own, and cloudflared's ":?" guard still aborts a real run without a token.
+      - path: ../.env
+        required: false
     environment:
       # Fixed host-service socket for Wi-Fi commands (contract for backend-api). Not a secret.
       - WIFI_SOCKET_PATH=/run/vimpac/wifi.sock
+      # The API trusts CF-Connecting-IP for rate limiting only when the TCP peer is inside this list. It must
+      # equal the subnet of the "vimpac" network below. Not a secret; set inline so it works without .env.
+      - VIMPAC_TRUSTED_PROXIES=10.89.77.0/24
+      # Exact public origin allowed to make state-changing requests (ADR 0004). Empty = every such request is
+      # refused (fail closed). Normally empty; scripts/quick-tunnel.sh sets it to the random quick-tunnel URL.
+      - VIMPAC_ALLOWED_ORIGINS=${VIMPAC_ALLOWED_ORIGINS:-}
+    networks:
+      - vimpac
     ports:
-      # TBD(user): LAN access for vimpac.local / IP fallback. Authentication is still required.
-      # Remove this to make the dashboard reachable only through the tunnel.
-      - "8000:8000"
+      # Loopback only: the tunnel reaches the app over the compose network (app:8000), not this port.
+      # TBD(user): for LAN access (vimpac.local / IP fallback) change to "8000:8000" only after the
+      # cookie/CSRF decision (ADR 0004), since this is plain HTTP.
+      - "127.0.0.1:8000:8000"
     volumes:
       - vimpac_data:/data
       # Directory (not "/") holding the socket of the host Wi-Fi service (infrastructure/host).
@@ -42,13 +57,18 @@ services:
     restart: unless-stopped
 
   cloudflared:
-    image: cloudflare/cloudflared:latest   # TBD: pin a version/digest before release
+    # Pinned version tag (looked up 2026-11-28). TBD: pin by digest once confirmed on the Pi.
+    image: cloudflare/cloudflared:2026.11.2
     command: tunnel --no-autoupdate run
     environment:
-      # Per-device tunnel token only (from .env). Never a Cloudflare API token.
-      - TUNNEL_TOKEN=${CLOUDFLARED_TUNNEL_TOKEN}
+      # Per-device tunnel token only. Never a Cloudflare API token.
+      # ${} interpolation reads the shell or --env-file, NOT the app's env_file, so always run compose with
+      # `--env-file .env` (Makefile does). ":?" aborts with an error if the token is unset or empty.
+      - TUNNEL_TOKEN=${CLOUDFLARED_TUNNEL_TOKEN:?set CLOUDFLARED_TUNNEL_TOKEN in .env (run compose with --env-file .env)}
     # Origin is http://app:8000 ONLY. For a token-run (remotely managed) tunnel the ingress rule is set
     # at provisioning time by tools/provision-device.py, not here.
+    networks:
+      - vimpac
     cap_drop:
       - ALL
     security_opt:
@@ -56,6 +76,16 @@ services:
     depends_on:
       - app
     restart: unless-stopped
+
+networks:
+  # Pinned subnet so VIMPAC_TRUSTED_PROXIES is stable. 10.89.77.0/24 is outside Docker's default pools
+  # (172.17-31.x, 192.168.x) and outside common home/router LANs (192.168.0/1.x, 10.0.0.x, 10.1.1.x).
+  # SECURITY: every container on this network is trusted to set CF-Connecting-IP. Adding a service here
+  # requires review (see infrastructure/README.md).
+  vimpac:
+    ipam:
+      config:
+        - subnet: 10.89.77.0/24
 
 volumes:
   vimpac_data:

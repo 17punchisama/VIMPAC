@@ -1,0 +1,30 @@
+# Build context is the repo root (see apps/api/Dockerfile). Allowlist: deny everything, then re-allow only what
+# the image needs, then deny again the things that must never enter even inside an allowed folder.
+# Keeps .env, .git, .claude, tools/, docs/, tests and node_modules out of the context (and so out of any layer).
+*
+
+# API runtime sources and runtime dependencies (NOT requirements-dev.txt, NOT tests)
+!apps/api/app
+!apps/api/requirements.txt
+
+# Web sources needed by `npm ci && npm run build`
+!apps/web/package.json
+!apps/web/package-lock.json
+!apps/web/index.html
+!apps/web/tsconfig.json
+!apps/web/vite.config.ts
+!apps/web/src
+
+# Deny again inside allowed folders (last matching rule wins)
+**/__pycache__
+**/*.pyc
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.onnx
+**/*.test.ts
+**/*.test.tsx

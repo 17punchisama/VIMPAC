@@ -29,3 +29,47 @@
 | `read_only: true` + tmpfs `/tmp` ไม่ทำให้แอปพัง | TBD | [ ] |
 | การเปิดพอร์ต 8000 สู่ LAN (compose `ports`) ตามที่ผู้ใช้ต้องการ | TBD (ผู้ใช้ตัดสิน) | [ ] |
 | `provision-device.py --apply` กับ Cloudflare API จริง (endpoint ถูกต้อง) | ยังไม่เคยรัน | [ ] |
+| `/run/vimpac` เป็น `root:vimpac 0750` หลัง boot (`ls -ld /run/vimpac`, ผ่าน `vimpac-tmpfiles.conf`) และ uid 10001 เชื่อม socket ได้ | ยังไม่ได้ทดสอบ | [ ] |
+| compose `ports` ผูก `127.0.0.1:8000` แล้ว (เข้า LAN ไม่ได้โดยตั้งใจ) ถ้าต้องการ LAN ให้ผู้ใช้ตัดสินหลัง ADR 0004 | ผูก loopback แล้ว | [ ] |
+| `cloudflare/cloudflared:2026.11.2` มี image arm64 และรันบน Pi 5 ได้ (ตรวจ manifest แล้ว ยังไม่ได้รัน) | ยังไม่ได้ทดสอบบน Pi | [ ] |
+| `docker buildx build --platform linux/arm64 apps/api` สำเร็จบน Docker Desktop (QEMU) | สำเร็จ 2026-11-28 (ยังไม่ได้รัน container arm64) | [ ] |
+| Quick tunnel (`make quick-tunnel-up`): cloudflared พิมพ์ URL `https://<words>.trycloudflare.com` ในรูปแบบที่ `scripts/quick-tunnel.sh` อ่านได้, `read_only: true` ใช้ได้, WebSocket/live view ผ่าน quick tunnel ได้หรือไม่, ชื่อตัวแปร `VIMPAC_ALLOWED_ORIGINS` ตรงกับโค้ดแอป | ยังไม่ได้ทดสอบ (ยังไม่เคยติดต่อ Cloudflare) | [ ] |
+
+## เพิ่มจาก sensor-signal — ต้องยืนยันบน Pi จริง (โค้ดผ่านเฉพาะ fake bus ไม่ใช่ฮาร์ดแวร์)
+| รายการ | ค่า | ยืนยันแล้ว |
+|---|---|---|
+| I2C address จริง (0x68 หรือ 0x69 ตามขา AD0) — `SensorConfig.i2c_address` ไม่มีค่าเริ่มต้น | TBD | [ ] |
+| WHO_AM_I ที่ตัวจริงตอบ (โค้ดคาด 0x68; clone อาจตอบอื่น ตั้ง `expected_who_am_i=None` เพื่อปิดเช็ก) | TBD | [ ] |
+| Device path / bus number (`/dev/i2c-1` ตรงกับ `SensorConfig.i2c_bus=1`) | TBD | [ ] |
+| ตารางรีจิสเตอร์ใน `app/sensor/mpu6050.py` (0x19, 0x1A, 0x1C, 0x23, 0x38, 0x3A, 0x6A, 0x6B, 0x72, 0x74, 0x75 และ bit ของ FIFO_EN/USER_CTRL/INT_STATUS) ตรงกับดาต้าชีต | จากความจำ ยังไม่ได้เทียบ | [ ] |
+| ลำดับ reset FIFO (FIFO_EN=0 -> USER_CTRL reset -> USER_CTRL FIFO_EN -> FIFO_EN accel) ใช้ได้จริงและ FIFO ไม่เหลื่อมหลัง reset | ยังไม่ได้ทดสอบ | [ ] |
+| บิต FIFO_OFLOW ใน INT_STATUS ถูกตั้งแม้ INT_ENABLE=0 และถูกเคลียร์เมื่ออ่าน | สมมติจากความจำ ยังไม่ได้ทดสอบ | [ ] |
+| Sample rate จริงที่ตั้งผ่าน SMPLRT_DIV (ตรง `SensorConfig.sample_rate_hz` ไหม) วัดด้วย `QualityTracker`/`estimate_rate` นานพอ (ppm) | TBD | [ ] |
+| Jitter จริง (ค่าที่ `estimate_rate` ให้เป็นขอบบน เพราะเวลามาจากการอ่านเป็นก้อน) | TBD | [ ] |
+| Sample rate สูงสุดที่ I2C (400 kHz?) อ่าน FIFO ทันโดยไม่ overflow พร้อม CPU/RAM ที่ใช้ | TBD | [ ] |
+| ความถี่ polling ที่เหมาะสม (FIFO เต็มใน 170 sample = 170 ms ที่ 1 kHz) และ SMBus block read จำกัด 32 byte ทำงานกับ driver จริง (`fifo_chunk_bytes`=30) | TBD | [ ] |
+| Sample ที่หายโดยไม่ overflow/ไม่มี OSError (เช่น host ช้า) ตรวจจับไม่ได้ในโค้ด ต้องดูผ่านอัตรา sample ที่ประเมินจากเวลา | ต้องออกแบบการทดสอบ | [ ] |
+| Bandwidth จริงของ accelerometer ที่ DLPF_CFG ที่เลือก (260 Hz ที่ DLPF_CFG=0 จากความจำ) และความราบของ response | TBD | [ ] |
+| Accelerometer output rate สูงสุด ~1 kHz ตามดาต้าชีต | จากความจำ ยังไม่ได้ตรวจ | [ ] |
+| ความไม่แน่นอนของ offset/scale ของ accelerometer (ไม่มีการ calibrate ในโค้ด; feature ตัด DC แต่ scale ผิดมีผลกับ rms/peak) | TBD | [ ] |
+| `smbus2` ติดตั้งใน image และ `open_smbus2_bus` ทำงานบน Pi (ยังไม่เคยรัน) | ยังไม่ได้ทดสอบ | [ ] |
+| การใช้ RAM/CPU ของ pipeline (window x FFT) ที่ขนาดหน้าต่างและ rate จริง | TBD | [ ] |
+| Fixture เป็น synthetic ทั้งหมด ต้องบันทึกข้อมูลจริงจาก MPU6050 (ทั้งเครื่องปกติและจำลองผิดปกติ) มาแทนก่อนใช้ประเมินโมเดล | ยังไม่มี | [ ] |
+| Accelerometer output rate เป็น 1 kHz เสมอ (แม้ gyro base 8 kHz เมื่อ DLPF_CFG=0)? โค้ดรับเฉพาะ sample rate = 1000/n จนกว่าจะยืนยัน; ถ้ายืนยันว่า rate อื่นได้ ต้องแก้ `SensorConfig` | รอดาต้าชีต/วัดจริง | [ ] |
+| ค่า `rate_tolerance_ppm` ของ `QualityTracker` (เกณฑ์ `rate_suspect` สำหรับ sample หายแบบเงียบ) ต้องกำหนดจากความแม่นของ clock จริงและ jitter ของ host; software พิสูจน์ silent loss ไม่ได้ | TBD | [ ] |
+| DLPF_CFG ที่เลือกให้ bandwidth < sample_rate/2 (เลี่ยง alias); ถ้าไม่ใช่ `alias_risk=True` และ feature จะมี warning | ต้องเลือกค่า config | [ ] |
+| Index 0 ของ session คือ sample แรกหลังเปิด FIFO ห่างจาก epoch ที่ใช้ sync ได้ไม่เกินช่วง polling (สำคัญถ้าต้องการเวลา absolute ละเอียด) | ยังไม่ได้วัด | [ ] |
+| หลัง session แตกจาก gap ใหญ่หรือ overflow เวลา absolute ของ session ใหม่ต้องมี epoch ใหม่จากการ sync (ไม่ต่อเนื่องกับ session ก่อน) | ต้องออกแบบฝั่ง backend | [ ] |
+
+## เพิ่มจาก backend-api — argon2id, rate limit และ SQLite บน Pi 5 (ยังไม่เคยวัดบน Pi; ค่าในโค้ดมาจากค่าเริ่มต้นของ library)
+พารามิเตอร์ปัจจุบัน (pin ใน `app/core/security.py`): argon2id time_cost 3, memory 64 MiB, parallelism 4; hash/verify พร้อมกันได้ 2 (`VIMPAC_HASH_CONCURRENCY`) รอคิวสูงสุด 3 วินาที (`VIMPAC_HASH_WAIT_SECONDS`) แล้วตอบ 429 ห้ามลดพารามิเตอร์โดยไม่มีผลวัดในตารางนี้
+| รายการ | ค่า | ยืนยันแล้ว |
+|---|---|---|
+| เวลา 1 ครั้งของ `hash_password` และ `verify_password` ที่พารามิเตอร์ข้างต้น (มัธยฐานและ p95 ของ 20 ครั้ง ขณะ idle, ใน container จริง) | TBD (ตั้งเป้าให้ login ไม่เกิน ~1 วินาที ถ้าเกินให้พิจารณาปรับ parallelism/time_cost โดยบันทึกเหตุผลใน ADR) | [ ] |
+| RAM สูงสุด (peak RSS ของ container) ระหว่าง hash 1 ครั้ง เทียบกับ idle | TBD (คาดว่าเพิ่มราว 64 MiB ต่อ 1 ครั้ง จากพารามิเตอร์ ยังไม่ได้วัด) | [ ] |
+| Login พร้อมกัน 2, 5, 20 คำขอ (ผ่านหลาย /64 หรือปิด rate limit ชั่วคราว): เวลาตอบ p95, peak RSS, สัดส่วนที่ได้ 429 จากเพดาน (`rate_limited` หลังรอ 3 วินาที), และ sensor writer/live ยังทัน sample rate ไหม | TBD | [ ] |
+| ค่า `VIMPAC_HASH_CONCURRENCY` ที่เหมาะบน Pi 5 (1 หรือ 2) ตามผลข้างบน และ RAM ว่างของ container (`mem_limit` ใน compose) พอสำหรับ concurrency x 64 MiB + app | TBD | [ ] |
+| `argon2-cffi` มี wheel สำหรับ linux/aarch64 และ import ได้ใน image arm64 (ไม่ต้อง compile) | ยังไม่ได้ทดสอบ | [ ] |
+| Rate limiter: เวลาต่อคำขอของ `RateLimiter.allow` ที่ 10,000 key บน Pi (เครื่องพัฒนา Windows: 40,000 key ใช้ 0.12 วินาที) และ RAM ที่ 10,000 key | TBD | [ ] |
+| ที่อยู่ peer จริงของ app เมื่อ cloudflared อยู่ใน bridge network (ต้องอยู่ใน `VIMPAC_TRUSTED_PROXIES`) และ `CF-Connecting-IP` จาก Cloudflare เป็น IPv6 จริงหรือไม่ (ใช้กลุ่ม /64) | ยังไม่ได้ทดสอบ | [ ] |
+| ขนาดไฟล์ SQLite และเวลาของ retention job เมื่อ audit_log เต็มเพดาน (100,000 แถว) และ `loginfail:` 5,000 แถว บนการ์ด SD จริง (รวม WAL checkpoint) | TBD | [ ] |
