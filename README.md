@@ -123,6 +123,57 @@ make build-arm64       # build image arm64 (ต้องมี buildx; ผ่า
 ```
 ถ้าเครื่องไม่มี `make` (เช่น Windows) รันคำสั่งข้างในแต่ละ target ตามที่เขียนใน `Makefile` ตรง ๆ ได้
 
+## เริ่มใช้งานบน Pi แบบง่ายที่สุด (เก็บข้อมูล → เทรน → ทำนาย)
+ภาพรวม: **Pi เก็บข้อมูล → เครื่องคอมเทรนโมเดล → ส่งโมเดลกลับไป Pi** (ส่วนที่ยังไม่ได้ลองบน Pi จริงอยู่ท้ายหัวข้อ)
+
+### ขั้นที่ 1 ติดตั้งบน Pi (ทำครั้งเดียว)
+```bash
+git clone https://github.com/17punchisama/VIMPAC.git
+cd VIMPAC/apps/api
+python3 -m venv .venv
+source .venv/bin/activate
+pip install numpy smbus2
+bash ../../infrastructure/host/enable-i2c.sh     # เปิด I2C แล้วรีบูตถ้าสคริปต์บอกให้รีบูต
+```
+ต้องหยุดโปรแกรมเก่า (`webapp.py`) ก่อนเก็บข้อมูลทุกครั้ง เพราะสองโปรแกรมอ่านเซนเซอร์ตัวเดียวกันพร้อมกันไม่ได้ ดูชื่อ service ด้วย `systemctl list-units --type=service | grep -i webapp` แล้ว `sudo systemctl stop <ชื่อ>` เก็บเสร็จค่อย `start` คืน
+
+### ขั้นที่ 2 เก็บข้อมูลบน Pi
+```bash
+cd ~/VIMPAC/prototype
+source ../apps/api/.venv/bin/activate
+
+# 1) ตั้งค่า noise ของเซนเซอร์ (ปิดมอเตอร์ วางเซนเซอร์นิ่ง ๆ) ทำครั้งเดียวต่อการติดตั้ง
+python collect_data.py --label noise --duration 30 --yes
+
+# 2) เก็บข้อมูลจริง เปลี่ยน --label ตามสภาพเครื่อง (normal = ปกติ ส่วนอย่างอื่น = ผิดปกติ)
+python collect_data.py --label normal    --duration 30 --out run1.csv --yes
+python collect_data.py --label unbalance --duration 30 --out run1.csv --yes
+```
+- สคริปต์ให้วางเซนเซอร์นิ่ง 3 วินาทีก่อนเริ่ม (calibrate) แล้วบันทึกตามเวลาที่ตั้ง ข้อมูลต่อท้ายไฟล์ `.csv` เดิมเสมอ
+- ถ้าขึ้น `[REJECTED]` แปลว่าข้อมูลไม่ดีพอจึงไม่บันทึก ให้ลองใหม่ หรือลอง `--fifo` หรือตั้ง I2C เป็น 400 kHz ตามข้อความที่แสดง
+- เก็บให้ครบหลายรอบต่อแต่ละสภาพ (อย่างน้อย 5–10 รอบ ต่างวัน ต่างโหลด) ยิ่งหลากหลายโมเดลยิ่งเชื่อถือได้
+- ไฟล์ `<ชื่อ>.csv.meta.jsonl` เก็บคุณภาพของแต่ละรอบ (rate จริง, อ่านพลาดกี่ครั้ง) ใช้เช็คย้อนหลังได้
+
+### ขั้นที่ 3 เทรนบนเครื่องคอม (ไม่ใช่บน Pi)
+```bash
+scp <user>@<ip ของ Pi>:~/VIMPAC/prototype/*.csv ./data/      # ดึงข้อมูลมา
+cd prototype
+pip install numpy pandas scipy scikit-learn xgboost torch onnx onnxruntime onnxmltools
+python train_all.py ./data --all      # เทรน XGBoost + 1D-CNN พร้อมกัน ได้ models/xgboost.onnx และ models/cnn1d.onnx
+```
+ดูตารางผลทดสอบที่พิมพ์ออกมา (เทสต์ด้วย recording ที่โมเดลไม่เคยเห็น) ถ้าแต่ละคลาสมี recording น้อยกว่า 2 รอบ สคริปต์จะเตือนว่าทดสอบไม่ได้
+
+### ขั้นที่ 4 ทำนาย
+```bash
+python predict_onnx.py <ไฟล์หรือโฟลเดอร์ csv> --models models
+```
+จะได้ผลของ XGBoost และ 1D-CNN แยกกัน พร้อมบอกว่าตรงกันหรือไม่ และค่า RMS ของแต่ละแกน ไฟล์ `*.onnx` ไม่อยู่ใน Git ต้อง `scp` โมเดลไปไว้บน Pi เอง
+
+### สิ่งที่ยังไม่ได้ทำ / ยังไม่ได้ลองบน Pi จริง
+- ตัวเว็บ (`apps/api`) ยังไม่ได้ต่อกับเซนเซอร์และโมเดล: หน้า Live ยังว่าง จึง**ยังไม่ควรปิด `webapp.py` ถาวร**
+- โหมด `--fifo`, rate จริงของเซนเซอร์ และค่า I2C ยังไม่เคยยืนยัน: ให้จดผลที่ได้ลง `docs/hardware-checklist.md`
+- ขั้นตอนข้างต้นเขียนจากโค้ดใน repo ยังไม่ได้ทดสอบกับเซนเซอร์จริง
+
 ## บน Raspberry Pi
 ยังไม่เคยลองบน Pi จริง ขั้นตอนต่อไปนี้มาจากไฟล์ใน repo ไม่ใช่ผลที่ทดสอบแล้ว
 1. เตรียมเครื่อง: เปิด I2C (`infrastructure/host/enable-i2c.sh`) และติดตั้งบริการฝั่ง host ตาม `infrastructure/host/README.md` (ตัวควบคุม Wi-Fi ผ่าน systemd + nmcli และ rule สำหรับ `/run/vimpac`)
