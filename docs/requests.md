@@ -117,3 +117,30 @@ sensor-signal (`tests/fixtures`) ขอให้ยืนยันหรือ�
 ## frontend-web → sensor-signal / ml-anomaly
 1. ค่า sample rate ที่อนุญาตจริง: UI เสนอรายการชั่วคราว 100/200/500/1000 Hz (ต้องยืนยันบน Pi แล้วบันทึกใน docs/hardware-checklist.md)
 2. สถิติ 4 ตัวของหน้าภาพรวม (RMS, ความถี่เด่น, Crest factor, Kurtosis) ใน contract ยังไม่บอกว่ารวมแกนหรือแยกแกน frontend แสดงเป็นค่าเดียว
+
+---
+
+# หน้าใหม่ตามดีไซน์ Blue/Gold (frontend-web, 2026-11-30)
+
+หน้า แดชบอร์ด / วัดสัญญาณ & ISO / เก็บข้อมูลฝึกโมเดล / เครือข่าย อยู่ใน `apps/web/src/measure/` ใช้ข้อมูลจำลองใน mock mode
+ส่วนที่ใน `contracts/openapi.yaml` ยังไม่มี `real` mode จึงตอบ "ส่วนนี้ยังไม่มีข้อมูลจากอุปกรณ์" ไม่ใส่ข้อมูลปลอม
+ต้องการจากผู้ที่รับผิดชอบสัญญา (ยังไม่ได้แก้ contracts ในรอบนี้)
+
+## frontend-web → backend-api (contracts/openapi.yaml)
+1. **ผู้ใช้และสิทธิ์**: `/auth/me` ควรคืน `role` (`user` | `super_admin`) และชื่อที่แสดง หน้าเก็บข้อมูลฝึกโมเดลต้องเข้าได้เฉพาะ `super_admin` และฝั่ง API ต้องบังคับด้วย (หน้าเว็บซ่อนเมนูเท่านั้น ไม่ใช่การป้องกัน) ทุกคำสั่งที่มีผลต่อเครื่องต้องมี audit log
+2. **เครื่องจักรสำหรับวัด ISO**: field ต่อเครื่อง `code` (เช่น MTR-C), `kw`, `base` (`rigid`|`flex`), `rpm`, `supply_hz`, `custom_limit_mms` ตอนนี้ `Machine` มีแค่ `name`/`state`
+3. **ประวัติการวัด (session)**: `GET /machines/{id}/sessions` และ `POST` ฟิลด์ `started_at`, `duration_s`, `rms_mms` (แกนที่แรงสุด), `zone` (A–D คำนวณฝั่งเซิร์ฟเวอร์จากตารางเดียวกับ `analysis`), `prediction` (`label`, `confidence`, `probs`), `by` เวลาต้องมี flag `time_synced`
+4. **วัดสด**: ใช้ `/live` เดิมได้ แต่ frame ต้องมี `level` ต่อแกน, สถิติ 20 วิ (min/mean/max), `peak_accel`, `read_error_pct`, `clipping`, และผลทำนายของทั้ง 1D-CNN และ XGBoost แยกกัน (ดู `ml/` ข้อ 2)
+5. **เก็บข้อมูลฝึก**: `GET /collect/files`, `POST /collect` (`machine`, `duration_s`, `filename`, `label`) พร้อมสถานะความคืบหน้า, `GET /collect/files/{name}` และ zip ทั้งหมด ชื่อไฟล์ต้องถูกตรวจ (ไม่มี path, ไม่มี `..`) และห้ามให้ API รัน shell อิสระ
+6. **เครือข่าย**: ตอนนี้มีเฉพาะ `/network/status`, `/network/wifi/scan`, `/network/wifi/connect` ต้องเพิ่ม: รายการเครือข่ายที่บันทึกไว้, connect จากรายการที่บันทึก, สถานะ/เปิด/ปิด hotspot, IP ในวงแลน, hostname (รหัสผ่าน Wi-Fi ห้ามอยู่ใน response หรือ log)
+7. **การ์ดอุปกรณ์** (sidebar): ชื่ออุปกรณ์, สถานะเซ็นเซอร์ + ที่อยู่ I2C ใช้ `/device` กับ `/device/status` ได้ถ้าเพิ่ม field
+
+## frontend-web → ml-anomaly / sensor-signal
+1. ดีไซน์แสดงผลทำนาย 4 คลาส: Unbalance, Foundation looseness, Normal, Others ส่วนโมเดล ONNX ที่เทรนใน `prototype/` ตอนนี้เป็น 2 คลาส (normal/abnormal) ต้องตัดสินใจว่าจะเทรนแบบ 4 คลาส (`MODE=multiclass` ใน `cnn_common.py`) หรือปรับดีไซน์ ต้องถามผู้ใช้ก่อนเปลี่ยนรูปแบบโมเดล/สัญญา feature
+2. XGBoost และ 1D-CNN ต้องส่งผลแยกกัน (probabilities ต่อคลาส) ตามที่หน้า "วัดสัญญาณ" แสดงสองการ์ด
+3. เกณฑ์ ISO ในหน้าเว็บ (`apps/web/src/measure/iso.ts`) ต้องตรงกับตารางฝั่ง `analysis` (ค่า 1.4/2.8/4.5, 2.3/4.5/7.1, 3.5/7.1/11) เป็นค่าอ้างอิง ไม่ใช่การรับรอง ISO 20816
+
+## frontend-web → ผู้ใช้
+1. ฟอนต์: ดีไซน์ต้นฉบับใช้ Google Fonts (Inter + Noto Sans Thai) แต่ระบบต้องทำงานได้โดยไม่มีอินเทอร์เน็ต หน้าเว็บจึงใช้ system font stack ต่อไป ตัวหนังสือจะต่างจากดีไซน์เล็กน้อย ถ้าต้องการฟอนต์ตรงดีไซน์ต้องอนุมัติ bundle ไฟล์ฟอนต์ (ดูข้อ 1 ด้านบน)
+2. เส้นทางเดิม (`#/devices`, `#/m/<id>/<tab>`: ภาพรวม/Live/Baseline/ประวัติ/ตั้งค่าแบบตรวจจับความผิดปกติ) ยังอยู่ เพราะดีไซน์ใหม่ไม่มีหน้าเทียบเท่า และใช้ API จริงตามสัญญาได้แล้ว ต้องการให้ลบหรือคงไว้
+3. ปุ่ม "ตั้งค่า" ในเมนูข้างยังไม่มีหน้า (ดีไซน์เป็นลิงก์ว่าง) แสดงเป็นเมนูที่กดไม่ได้ "เร็ว ๆ นี้" และปุ่มกระดิ่งแจ้งเตือนยังไม่ได้ทำ เพราะดีไซน์ไม่ได้กำหนดว่าแจ้งเตือนอะไร

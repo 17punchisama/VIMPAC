@@ -15,7 +15,17 @@ export const TAB_LABEL: Record<Tab, string> = {
   settings: 'ตั้งค่า',
 };
 
-export type Route = { name: 'home' } | { name: 'machine'; id: number; tab: Tab };
+export type Route =
+  | { name: 'home' | 'history' | 'measure' | 'collect' | 'network' | 'devices' }
+  | { name: 'machine'; id: number; tab: Tab };
+
+const SIMPLE: Record<string, 'history' | 'measure' | 'collect' | 'network' | 'devices'> = {
+  '#/history': 'history',
+  '#/measure': 'measure',
+  '#/collect': 'collect',
+  '#/network': 'network',
+  '#/devices': 'devices',
+};
 
 export function parseHash(hash: string): Route {
   const m = /^#\/m\/(\d+)(?:\/([a-z]+))?\/?$/.exec(hash);
@@ -23,7 +33,8 @@ export function parseHash(hash: string): Route {
     const tab = (TABS as readonly string[]).includes(m[2]) ? (m[2] as Tab) : 'overview';
     return { name: 'machine', id: Number(m[1]), tab };
   }
-  return { name: 'home' };
+  const simple = SIMPLE[hash.replace(/\/$/, '')];
+  return simple ? { name: simple } : { name: 'home' };
 }
 
 export const machineHref = (id: number, tab: Tab = 'overview') => `#/m/${id}/${tab}`;
