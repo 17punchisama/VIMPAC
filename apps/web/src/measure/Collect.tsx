@@ -15,17 +15,18 @@ const LABEL_STYLE: Record<CollectLabel, { bg: string; ink: string; bar: string }
 };
 const LOW_COUNT = 5;
 
-type Phase = 'idle' | 'ready' | 'recording' | 'done';
+type Phase = 'idle' | 'preparing' | 'ready' | 'recording' | 'done';
 const STEPS = ['เตรียมเซ็นเซอร์', 'บันทึก', 'ตรวจไฟล์'];
 
 export function Collect() {
   const measure = useMeasure();
   const profile = useApi(() => measure.profile(), [measure]);
-  const hist = useApi(() => measure.history(), [measure]);
+  const mach = useApi(() => measure.collectMachines(), [measure]);
   const over = useApi(() => measure.collectOverview(), [measure]);
   const [machineId, setMachineId] = useState('');
   const [duration, setDuration] = useState('60');
   const [filename, setFilename] = useState('');
+  const [noise, setNoise] = useState(false);
   const [label, setLabel] = useState<CollectLabel>('NORMAL');
   const [phase, setPhase] = useState<Phase>('idle');
   const [progress, setProgress] = useState<CollectProgress | null>(null);
@@ -46,11 +47,13 @@ export function Collect() {
     );
   }
 
-  const machines = hist.data?.map((h) => h.machine) ?? [];
+  const machines = mach.data ?? [];
   const mid = machineId || machines[0]?.id || '';
+  const machineName = machines.find((m) => m.id === mid)?.name;
   const secs = Math.round(Number(duration));
-  const valid = mid !== '' && Number.isFinite(secs) && secs >= 5 && secs <= 600;
-  const name = filename.trim() || `${label.toLowerCase()}_${mid || 'machine'}`;
+  const minSecs = noise ? 20 : 5; // a noise profile needs at least 20 s
+  const valid = Number.isFinite(secs) && secs >= minSecs && secs <= 600;
+  const name = filename.trim() || (noise ? 'noise' : `${label.toLowerCase()}_${mid || 'machine'}`);
 
   const reset = () => {
     handle.current?.cancel();
@@ -62,34 +65,45 @@ export function Collect() {
 
   const act = () => {
     setError(null);
-    if (phase === 'idle') return setPhase('ready');
     if (phase === 'done') return reset();
     if (phase === 'ready') {
-      setPhase('recording');
-      try {
-        handle.current = measure.startCollect(
-          { machineId: mid, durationSec: secs, filename: name, label },
-          setProgress,
-          (f) => {
+      handle.current?.record().catch((e) => {
+        setError(e instanceof ApiError ? e : new ApiError('network', 0, String(e)));
+      });
+      return;
+    }
+    if (phase !== 'idle') return;
+    setPhase('preparing');
+    try {
+      handle.current = measure.startCollect(
+        { machineId: mid, machineName, durationSec: secs, filename: name, label, noise },
+        {
+          onState: (s) => setPhase(s === 'waiting' ? 'ready' : s === 'calibrating' ? 'preparing' : 'recording'),
+          onProgress: setProgress,
+          onDone: (f) => {
             setDone(f);
             setPhase('done');
             over.reload();
           },
-        );
-      } catch (e) {
-        setError(e instanceof ApiError ? e : new ApiError('network', 0, String(e)));
-        setPhase('idle');
-      }
+          onError: (e) => {
+            setError(e);
+            setPhase('idle');
+          },
+        },
+      );
+    } catch (e) {
+      setError(e instanceof ApiError ? e : new ApiError('network', 0, String(e)));
+      setPhase('idle');
     }
   };
 
-  const stepNow = phase === 'idle' ? 0 : phase === 'ready' ? 1 : phase === 'recording' ? 2 : 3;
+  const stepNow = phase === 'idle' || phase === 'preparing' ? 0 : phase === 'ready' ? 1 : phase === 'recording' ? 2 : 3;
   const total = over.data ? Object.values(over.data.counts).reduce((a, b) => a + b, 0) : 0;
   const maxCount = over.data ? Math.max(1, ...Object.values(over.data.counts)) : 1;
   const low = over.data ? COLLECT_LABELS.filter((l) => over.data!.counts[l] < LOW_COUNT) : [];
   const lowText = low.length ? `${low.join(', ')} มีน้อย (< ${LOW_COUNT} ไฟล์) โมเดลอาจทายคลาสนี้ได้ไม่ดี` : null;
-  const hint = { idle: 'ตั้งค่าแล้วกดเริ่มเก็บ', ready: 'เซ็นเซอร์พร้อม · เปิดมอเตอร์แล้วกดเริ่มบันทึก', recording: 'กำลังบันทึก อย่าขยับเซ็นเซอร์', done: 'เสร็จแล้ว ไฟล์พร้อมใช้ฝึกโมเดล' }[phase];
-  const actLabel = { idle: 'เริ่มเก็บ', ready: 'เริ่มบันทึก', recording: 'กำลังบันทึก…', done: 'เก็บไฟล์ใหม่' }[phase];
+  const hint = { idle: 'ตั้งค่าแล้วกดเริ่มเก็บ', preparing: 'กำลังเตรียมเซ็นเซอร์ · ปิดมอเตอร์และอย่าขยับเซ็นเซอร์ (ประมาณ 3 วินาที)', ready: noise ? 'เซ็นเซอร์พร้อม · ปิดมอเตอร์ไว้ แล้วกดเริ่มบันทึก' : 'เซ็นเซอร์พร้อม · เปิดมอเตอร์แล้วกดเริ่มบันทึก', recording: 'กำลังบันทึก อย่าขยับเซ็นเซอร์', done: 'เสร็จแล้ว ไฟล์พร้อมใช้ฝึกโมเดล' }[phase];
+  const actLabel = { idle: 'เริ่มเก็บ', preparing: 'กำลังเตรียม…', ready: 'เริ่มบันทึก', recording: 'กำลังบันทึก…', done: 'เก็บไฟล์ใหม่' }[phase];
 
   return (
     <>
@@ -101,8 +115,8 @@ export function Collect() {
           โหมดสาธิต: ไม่ได้เขียนไฟล์จริง ตัวเลขเวลาและขนาดเป็นการจำลอง
         </p>
       )}
-      {hist.error && <ErrorNote error={hist.error} retry={hist.reload} />}
-      {over.error && !hist.error && <ErrorNote error={over.error} retry={over.reload} />}
+      {mach.error && <ErrorNote error={mach.error} retry={mach.reload} />}
+      {over.error && !mach.error && <ErrorNote error={over.error} retry={over.reload} />}
 
       <section className="vz-split">
         <div className="vz-card vz-grow vz-form">
@@ -111,9 +125,10 @@ export function Collect() {
             <label>
               เครื่องจักร
               <select value={mid} onChange={(e) => setMachineId(e.target.value)} disabled={phase !== 'idle'}>
+                {machines.length === 0 && <option value="">ไม่ระบุเครื่อง</option>}
                 {machines.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.name} ({m.id})
+                    {m.name}
                   </option>
                 ))}
               </select>
@@ -128,11 +143,16 @@ export function Collect() {
               <small>เติม .csv ให้อัตโนมัติ → {withCsv(name)}</small>
             </label>
           </div>
+          <label className="vz-check">
+            <input type="checkbox" checked={noise} onChange={(e) => setNoise(e.target.checked)} disabled={phase !== 'idle'} />
+            บันทึกสัญญาณรบกวนของเซ็นเซอร์ (ปิดมอเตอร์ อย่างน้อย 20 วินาที)
+            <small>ไม่สร้างไฟล์ CSV ระบบใช้ลดสัญญาณรบกวนในการเก็บข้อมูลและการวัดสดครั้งต่อไป ทำครั้งเดียวต่อเซ็นเซอร์ที่ติดตั้ง</small>
+          </label>
           <div className="vz-field">
             <span id="vz-label">ป้ายสภาพเครื่อง</span>
             <div className="vz-chips" role="group" aria-labelledby="vz-label">
               {COLLECT_LABELS.map((l) => (
-                <button type="button" key={l} className="vz-chip" aria-pressed={label === l} onClick={() => setLabel(l)} disabled={phase !== 'idle'}>
+                <button type="button" key={l} className="vz-chip" aria-pressed={label === l} onClick={() => setLabel(l)} disabled={phase !== 'idle' || noise}>
                   {l}
                 </button>
               ))}
@@ -154,7 +174,7 @@ export function Collect() {
               })}
             </ol>
             <div className="vz-row">
-              <button type="button" className="vz-btn vz-btn--primary" onClick={act} disabled={(phase === 'idle' && !valid) || phase === 'recording'}>
+              <button type="button" className="vz-btn vz-btn--primary" onClick={act} disabled={(phase === 'idle' && !valid) || phase === 'preparing' || phase === 'recording'}>
                 {actLabel}
               </button>
               {phase !== 'idle' && phase !== 'done' && (
@@ -163,7 +183,7 @@ export function Collect() {
                 </button>
               )}
               <span className="vz-hint" role="status">
-                {phase === 'idle' && !valid ? 'เลือกเครื่องและตั้งระยะเวลา 5–600 วินาที' : hint}
+                {phase === 'idle' && !valid ? `ตั้งระยะเวลา ${minSecs}–600 วินาที` : hint}
               </span>
             </div>
             {error && <ErrorNote error={error} />}
@@ -177,6 +197,11 @@ export function Collect() {
                 </div>
                 <progress max={progress.totalSec} value={progress.doneSec} aria-label="ความคืบหน้าการบันทึก" />
               </div>
+            )}
+            {phase === 'done' && !done && (
+              <p className="vz-note vz-note--info" role="status">
+                บันทึกโปรไฟล์สัญญาณรบกวนแล้ว ใช้อัตโนมัติกับการเก็บข้อมูลและการวัดสดครั้งต่อไป
+              </p>
             )}
             {phase === 'done' && done && (
               <p className="vz-note vz-note--info" role="status">
@@ -219,9 +244,15 @@ export function Collect() {
       <section className="vz-card vz-table-card" aria-labelledby="vz-files">
         <div className="vz-card__head">
           <h2 id="vz-files">ไฟล์ที่เก็บล่าสุด</h2>
-          <button type="button" className="vz-btn" disabled title="ต้องมี API ดาวน์โหลดจากอุปกรณ์ (docs/requests.md)">
-            ดาวน์โหลดทั้งหมด (.zip)
-          </button>
+          {measure.collectArchiveUrl ? (
+            <a className="vz-btn" href={measure.collectArchiveUrl} download>
+              ดาวน์โหลดทั้งหมด (.zip)
+            </a>
+          ) : (
+            <button type="button" className="vz-btn" disabled title="โหมดสาธิตไม่มีไฟล์จริง">
+              ดาวน์โหลดทั้งหมด (.zip)
+            </button>
+          )}
         </div>
         <div className="vz-scroll">
           <table className="vz-table">

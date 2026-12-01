@@ -233,30 +233,44 @@ export function createMockMeasureApi(opts: MockMeasureOptions = {}): MeasureApi 
       };
     },
     collectOverview: () => delay(collect),
-    startCollect(cfg: CollectConfig, onProgress, onDone): CollectHandle {
+    collectMachines: async () => history.map((h) => ({ id: h.machine.id, name: h.machine.name })),
+    collectArchiveUrl: null,
+    startCollect(cfg: CollectConfig, cb): CollectHandle {
       if (role !== 'super_admin') throw new ApiError('http', 403, 'เฉพาะ Super admin');
       let done = 0;
-      const timer = setInterval(() => {
-        done = Math.min(cfg.durationSec, done + collectSpeed);
-        onProgress({ doneSec: done, totalSec: cfg.durationSec, mb: (done / 60) * 1.9 });
-        if (done >= cfg.durationSec) {
-          clearInterval(timer);
-          const name = history.find((h) => h.machine.id === cfg.machineId)?.machine.name ?? cfg.machineId;
-          const file: CollectFile = {
-            filename: cfg.filename.toLowerCase().endsWith('.csv') ? cfg.filename : `${cfg.filename}.csv`,
-            label: cfg.label,
-            machineName: name,
-            durationSec: cfg.durationSec,
-            rows: cfg.durationSec * 997,
-            sizeMb: Math.round((cfg.durationSec / 60) * 19) / 10,
-            at: new Date().toISOString(),
-          };
-          collect.files.unshift(file);
-          collect.counts[cfg.label] += 1;
-          onDone(file);
-        }
-      }, 300);
-      return { cancel: () => clearInterval(timer) };
+      let timer: ReturnType<typeof setInterval> | undefined;
+      cb.onState('calibrating');
+      const ready = setTimeout(() => cb.onState('waiting'), 50);
+      return {
+        record: async () => {
+          cb.onState('recording');
+          timer = setInterval(() => {
+            done = Math.min(cfg.durationSec, done + collectSpeed);
+            cb.onProgress({ doneSec: done, totalSec: cfg.durationSec, mb: (done / 60) * 1.9 });
+            if (done >= cfg.durationSec) {
+              clearInterval(timer);
+              if (cfg.noise) return cb.onDone(null);
+              const name = history.find((h) => h.machine.id === cfg.machineId)?.machine.name ?? cfg.machineId;
+              const file: CollectFile = {
+                filename: cfg.filename.toLowerCase().endsWith('.csv') ? cfg.filename : `${cfg.filename}.csv`,
+                label: cfg.label,
+                machineName: name,
+                durationSec: cfg.durationSec,
+                rows: cfg.durationSec * 997,
+                sizeMb: Math.round((cfg.durationSec / 60) * 19) / 10,
+                at: new Date().toISOString(),
+              };
+              collect.files.unshift(file);
+              collect.counts[cfg.label] += 1;
+              cb.onDone(file);
+            }
+          }, 300);
+        },
+        cancel: () => {
+          clearTimeout(ready);
+          if (timer) clearInterval(timer);
+        },
+      };
     },
     network: () => delay(net),
     connectWifi: async (ssid, password) => {

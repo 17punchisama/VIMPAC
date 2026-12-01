@@ -176,7 +176,17 @@ function Setup({ onStart }: { onStart: (s: MachineSetup) => void }) {
   );
 }
 
-function PredCard({ title, pred, at }: { title: string; pred: Prediction; at: string }) {
+function PredCard({ title, pred, at }: { title: string; pred: Prediction | null; at: string }) {
+  if (!pred) {
+    return (
+      <div className="vz-card vz-pred">
+        <div className="vz-card__head">
+          <h3>{title}</h3>
+        </div>
+        <p className="vz-hint">ยังไม่มีผลทำนาย: อุปกรณ์ไม่มีไฟล์โมเดล หรือสัญญาณยังสั้นเกินไป (ค่า RMS และโซน ISO ยังใช้ได้ตามปกติ)</p>
+      </div>
+    );
+  }
   return (
     <div className="vz-card vz-pred">
       <div className="vz-card__head">
@@ -216,10 +226,14 @@ function Live({ setup, onSaved, onBack }: { setup: MachineSetup; onSaved: (s: Se
 
   useEffect(() => {
     try {
-      handle.current = measure.startLive(setup, (f) => {
-        lastFrame.current = f;
-        if (!pausedRef.current) setFrame(f);
-      });
+      handle.current = measure.startLive(
+        setup,
+        (f) => {
+          lastFrame.current = f;
+          if (!pausedRef.current) setFrame(f);
+        },
+        (e) => setError(e),
+      );
     } catch (e) {
       setError(e instanceof ApiError ? e : new ApiError('network', 0, String(e)));
     }
@@ -395,7 +409,7 @@ function Live({ setup, onSaved, onBack }: { setup: MachineSetup; onSaved: (s: Se
             </tbody>
           </table>
           <p className="vz-hint">
-            {frame.cnn.label === 'Unbalance'
+            {frame.cnn?.label === 'Unbalance'
               ? 'ยอดเด่นที่ 1× และโตขึ้นเมื่อเพิ่มน้ำหนัก มักเป็นอาการ unbalance · ยอดที่ 2× supply คือการสั่นทางไฟฟ้าตามปกติของมอเตอร์'
               : 'เทียบยอดที่ 1×, 2× และ 2× supply กับค่าปกติของเครื่องนี้เพื่อดูว่ามีความถี่ใดโตผิดปกติ'}
           </p>
@@ -411,7 +425,7 @@ function Saved({ setup, session, onAgain }: { setup: MachineSetup; session: Sess
     <section className="vz-card vz-saved" role="status">
       <h1>บันทึกผลการวัดแล้ว</h1>
       <p>
-        {setup.name} ({setup.id}) · Zone {zone} · {session.rms.toFixed(2)} mm/s · ผลทำนาย {session.cnn.label} {Math.round(session.cnn.confidence * 100)}% · วัดนาน {mmss(session.durationSec)}
+        {setup.name} ({setup.id}) · Zone {zone} · {session.rms.toFixed(2)} mm/s{session.cnn ? ` · ผลทำนาย ${session.cnn.label} ${Math.round(session.cnn.confidence * 100)}%` : ''} · วัดนาน {mmss(session.durationSec)}
       </p>
       <div className="vz-row">
         <a className="vz-btn vz-btn--primary" href="#/history">

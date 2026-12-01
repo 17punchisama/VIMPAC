@@ -26,18 +26,19 @@ export function insightFor(h: MachineHistory): { text: string; tone: 'ok' | 'war
   const s = h.sessions;
   if (s.length === 0) return { text: 'ยังไม่มีการวัดของเครื่องนี้', tone: 'ok' };
   const z = zoneOf(s[s.length - 1].rms, lim);
-  const fault = s[s.length - 1].cnn.label;
+  const label = s[s.length - 1].cnn?.label;
+  const fault = label ? ` ผลทำนายเป็น ${label}` : '';
   const rise = s.length >= 5 ? s[s.length - 1].rms - s[s.length - 5].rms : 0;
   if (z === 'D') {
     const since = s.find((x) => x.rms >= lim[2]);
     return {
-      text: `อยู่โซน D ตั้งแต่ ${since ? thaiDate(since.at) : '—'} และเพิ่มขึ้น ${rise.toFixed(1)} mm/s ใน 4 ครั้งล่าสุด ผลทำนายต่อเนื่องเป็น ${fault} ควรหยุดตรวจสอบโดยเร็ว`,
+      text: `อยู่โซน D ตั้งแต่ ${since ? thaiDate(since.at) : '—'} และเพิ่มขึ้น ${rise.toFixed(1)} mm/s ใน 4 ครั้งล่าสุด${fault} ควรหยุดตรวจสอบโดยเร็ว`,
       tone: 'bad',
     };
   }
   if (z === 'C') {
     const since = s.find((x) => x.rms >= lim[1]);
-    return { text: `เข้าโซน C ตั้งแต่ ${since ? thaiDate(since.at) : '—'} ผลทำนายเป็น ${fault} ควรวางแผนตรวจซ่อม`, tone: 'warn' };
+    return { text: `เข้าโซน C ตั้งแต่ ${since ? thaiDate(since.at) : '—'}${fault} ควรวางแผนตรวจซ่อม`, tone: 'warn' };
   }
   return { text: `ค่าคงที่อยู่ในโซน ${z} ตลอดช่วงที่แสดง ไม่พบแนวโน้มผิดปกติ`, tone: 'ok' };
 }
@@ -138,7 +139,7 @@ export function Dashboard({ focusHistory = false }: { focusHistory?: boolean }) 
                   {s.length > 1 && z && <Sparkline values={s.slice(-TREND_WEEKS).map((x) => x.rms)} color={ZONES[z].color} />}
                 </span>
                 <small className="vz-machine__foot">
-                  {lastS ? `วัดล่าสุด ${thaiDate(lastS.at)} · ${s.length} ครั้ง · ${lastS.cnn.label}` : 'ยังไม่มีการวัด'}
+                  {lastS ? `วัดล่าสุด ${thaiDate(lastS.at)} · ${s.length} ครั้ง${lastS.cnn ? ` · ${lastS.cnn.label}` : ''}` : 'ยังไม่มีการวัด'}
                 </small>
               </button>
             );
@@ -221,8 +222,8 @@ function HistoryTable({ h }: { h: MachineHistory }) {
           zoneOf(s.rms, lim),
           s.rms.toFixed(2),
           i > 0 ? (s.rms - a[i - 1].rms).toFixed(2) : '',
-          s.cnn.label,
-          Math.round(s.cnn.confidence * 100),
+          s.cnn?.label ?? '',
+          s.cnn ? Math.round(s.cnn.confidence * 100) : '',
           s.by,
         ]),
       ),
@@ -269,7 +270,13 @@ function HistoryTable({ h }: { h: MachineHistory }) {
                   </td>
                   <td className={`vz-delta vz-delta--${deltaTone(d)}`}>{prev === null ? '—' : formatDelta(d)}</td>
                   <td>
-                    {s.cnn.label} <small>{Math.round(s.cnn.confidence * 100)}%</small>
+                    {s.cnn ? (
+                      <>
+                        {s.cnn.label} <small>{Math.round(s.cnn.confidence * 100)}%</small>
+                      </>
+                    ) : (
+                      '—'
+                    )}
                   </td>
                   <td>{s.by}</td>
                 </tr>

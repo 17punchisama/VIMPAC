@@ -26,7 +26,8 @@ export interface Session {
   at: string;
   durationSec: number;
   rms: number;
-  cnn: Prediction;
+  /** null: measured without a model on the device */
+  cnn: Prediction | null;
   by: string;
 }
 
@@ -88,8 +89,9 @@ export interface LiveFrame {
   waveform: { t: number[]; x: number[]; y: number[]; z: number[] };
   spectrum: { hz: number[]; x: number[]; y: number[]; z: number[] };
   peaks: MotorPeak[];
-  cnn: Prediction;
-  xgb: Prediction;
+  /** null: the device has no model loaded (or too little signal yet) */
+  cnn: Prediction | null;
+  xgb: Prediction | null;
   at: string;
 }
 
@@ -103,7 +105,10 @@ export type CollectLabel = 'NORMAL' | 'UNBALANCE' | 'LOOSENESS' | 'OTHERS';
 export const COLLECT_LABELS: CollectLabel[] = ['NORMAL', 'UNBALANCE', 'LOOSENESS', 'OTHERS'];
 
 export interface CollectConfig {
+  /** record the machine OFF to build the noise profile (no CSV is written) */
+  noise?: boolean;
   machineId: string;
+  machineName?: string;
   durationSec: number;
   filename: string;
   label: CollectLabel;
@@ -124,7 +129,12 @@ export interface CollectOverview {
   counts: Record<CollectLabel, number>;
 }
 
+export type CollectRunState = 'calibrating' | 'waiting' | 'recording' | 'saving';
+
 export interface CollectHandle {
+  /** Step 2: the motor is on, start writing. Valid after state `waiting`. */
+  record(): Promise<void>;
+  /** Stop and discard the running recording. */
   cancel(): void;
 }
 

@@ -89,8 +89,8 @@ describe('mock data', () => {
     expect(h[0].sessions).toHaveLength(9);
     const zones = h.map((x) => zoneOf(x.sessions[8].rms, isoLimits(x.machine.kw, x.machine.base)));
     expect(zones).toEqual(['D', 'B', 'B', 'A']);
-    expect(h[0].sessions[8].cnn.label).toBe('Unbalance');
-    expect(h[3].sessions[8].cnn.label).toBe('Normal');
+    expect(h[0].sessions[8].cnn?.label).toBe('Unbalance');
+    expect(h[3].sessions[8].cnn?.label).toBe('Normal');
   });
 
   it('builds a live frame whose peaks follow rpm and supply frequency', () => {
@@ -98,8 +98,8 @@ describe('mock data', () => {
     expect(f.peaks.map((p) => p.hz)).toEqual([15, 30, 60]);
     expect(f.waveform.z).toHaveLength(300);
     expect(f.rms.z).toBe(5);
-    expect(f.cnn.label).toBe('Unbalance');
-    const sum = Object.values(f.cnn.probs).reduce((a, b) => a + b, 0);
+    expect(f.cnn?.label).toBe('Unbalance');
+    const sum = Object.values(f.cnn?.probs ?? {}).reduce((a, b) => a + b, 0);
     expect(sum).toBeCloseTo(1, 6);
   });
 

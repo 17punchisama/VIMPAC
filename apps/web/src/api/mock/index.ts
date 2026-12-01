@@ -63,8 +63,8 @@ export function createMockApi(opts: MockOptions = {}): MockHandle {
   let nextId = 10;
 
   const users: User[] = [
-    { id: 1, username: DEMO_USER, created_at: new Date(now() - 30 * 86_400_000).toISOString() },
-    { id: 2, username: 'operator', created_at: new Date(now() - 10 * 86_400_000).toISOString() },
+    { id: 1, username: DEMO_USER, role: 'super_admin', created_at: new Date(now() - 30 * 86_400_000).toISOString() },
+    { id: 2, username: 'operator', role: 'user', created_at: new Date(now() - 10 * 86_400_000).toISOString() },
   ];
   const baseMachines: { id: number; name: string; lastSeen: number | null }[] = [
     { id: 1, name: 'เครื่อง A (ปั๊มน้ำ)', lastSeen: null },
@@ -175,7 +175,7 @@ export function createMockApi(opts: MockOptions = {}): MockHandle {
     },
     async createUser(username) {
       await guard();
-      const u: User = { id: nextId++, username, created_at: new Date(now()).toISOString() };
+      const u: User = { id: nextId++, username, role: 'user', created_at: new Date(now()).toISOString() };
       users.push(u);
       return { ...u };
     },
