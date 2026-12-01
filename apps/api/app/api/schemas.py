@@ -29,6 +29,7 @@ class CreateUserRequest(_Strict):
 class User(BaseModel):
     id: int
     username: str
+    role: Literal["user", "super_admin"] = "user"
     created_at: str
 
 
@@ -166,3 +167,10 @@ def iso_or_none(dt: datetime | None) -> str | None:
     from app.core.clock import to_iso
 
     return to_iso(dt) if dt else None
+
+
+class CollectRequest(_Strict):
+    label: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, pattern=r"^[A-Za-z0-9_-]{1,32}$")]
+    duration_s: Annotated[int, Field(ge=5, le=600)]
+    filename: Annotated[str | None, StringConstraints(max_length=80)] = None
+    machine: Annotated[str | None, StringConstraints(max_length=64)] = None

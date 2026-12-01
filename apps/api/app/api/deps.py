@@ -51,6 +51,14 @@ def require_user(request: Request) -> dict[str, Any]:
     return user
 
 
+def require_admin(request: Request) -> dict[str, Any]:
+    """Recording, Wi-Fi and hotspot control need the super_admin role."""
+    user = require_user(request)
+    if user.get("role") != "super_admin":
+        raise ApiError(403, "forbidden", "super_admin role required")
+    return user
+
+
 async def ws_user(ctx: AppContext, ws: WebSocket) -> dict[str, Any] | None:
     import anyio
 

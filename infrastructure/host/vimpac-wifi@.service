@@ -11,6 +11,8 @@ ExecStart=/usr/local/lib/vimpac/vimpac-wifi-handler.sh
 TimeoutStartSec=45
 # The handler talks to NetworkManager over D-Bus via nmcli; keep everything else locked down.
 NoNewPrivileges=yes
+# CONNECT / UP / HOTSPOT start a background job that must outlive this one-connection handler.
+KillMode=process
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes

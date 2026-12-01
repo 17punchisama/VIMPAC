@@ -28,6 +28,8 @@ tags:
   - {name: features}
   - {name: anomaly}
   - {name: baseline}
+  - {name: collect}
+  - {name: measure}
   - {name: detector}
   - {name: network}
   - {name: health}
@@ -476,7 +478,7 @@ paths:
   /network/wifi/scan:
     get:
       tags: [network]
-      summary: "STRETCH GOAL (stage 3). Scan Wi-Fi via host service. MVP returns 501."
+      summary: "Scan Wi-Fi via the host service (super_admin). 403 for other users, 503 when the host service is down."
       responses:
         '200':
           description: OK
@@ -490,7 +492,7 @@ paths:
   /network/wifi/connect:
     post:
       tags: [network]
-      summary: "STRETCH GOAL (stage 3). Connect via host service (fixed command set, no free shell). Audited. MVP returns 501."
+      summary: "Join a Wi-Fi network via the host service (super_admin, audited; fixed command set, no free shell). Empty/absent password = open network. 202 = accepted: the Pi acts about a second later and the caller connection may drop."
       requestBody:
         required: true
         content:
@@ -514,6 +516,212 @@ paths:
                 type: object
                 properties:
                   status: {type: string}
+  /collect/status:
+    get:
+      tags: [collect]
+      summary: State of the training-data recorder (one recording at a time per device)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CollectStatus'}
+  /collect:
+    post:
+      tags: [collect]
+      summary: |
+        Start a recording (audited). Step 1: the recorder calibrates the sensor (motor OFF, sensor still), state goes
+        calibrating -> waiting. Nothing is written until POST /collect/record. 409 collect_busy if a recording is
+        already running. 503 sensor_unavailable / 507 insufficient_storage.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CollectRequest'}
+      responses:
+        '202':
+          description: Accepted; poll /collect/status
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CollectStatus'}
+        '409': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '507': {$ref: '#/components/responses/Error'}
+  /collect/record:
+    post:
+      tags: [collect]
+      summary: Step 2 (audited). Valid only in state `waiting`; the operator has turned the motor on. 409 otherwise.
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CollectStatus'}
+        '409': {$ref: '#/components/responses/Error'}
+  /collect/cancel:
+    post:
+      tags: [collect]
+      summary: Stop the running recording (audited). Nothing is saved for a cancelled recording. 409 if idle.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CollectStatus'}
+        '409': {$ref: '#/components/responses/Error'}
+  /collect/recordings:
+    get:
+      tags: [collect]
+      summary: Saved recordings (newest first, at most 200) and the number per label
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CollectOverview'}
+  /collect/files/{name}:
+    get:
+      tags: [collect]
+      summary: Download one CSV (audited). `name` is validated ([A-Za-z0-9._-], ends with .csv, no path). 404 if absent.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string, maxLength: 80}}
+      responses:
+        '200':
+          description: CSV (timestamp,vx_mms,vy_mms,vz_mms,sample_id,label), attachment
+          content:
+            text/csv:
+              schema: {type: string}
+        '404': {$ref: '#/components/responses/Error'}
+  /collect/archive.zip:
+    get:
+      tags: [collect]
+      summary: Download every CSV and its .meta.jsonl as one zip (audited)
+      responses:
+        '200':
+          description: Zip, attachment
+          content:
+            application/zip:
+              schema: {type: string, format: binary}
+  /measure/history:
+    get:
+      tags: [measure]
+      summary: Machines of the Measure screen with their saved sessions (oldest first per machine, at most 200 each)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/MeasureHistoryItem'}
+  /measure/machines:
+    post:
+      tags: [measure]
+      summary: Create or update a machine by its code `id` (audited). 201 when new, 200 when updated.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MeasureMachine'}
+      responses:
+        '200': {description: Updated}
+        '201': {description: Created}
+        '422': {$ref: '#/components/responses/Error'}
+  /measure/sessions:
+    post:
+      tags: [measure]
+      summary: Save a finished measurement (audited). 404 if the machine id is unknown.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MeasureSessionIn'}
+      responses:
+        '201': {description: Saved}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+  /measure/live/start:
+    post:
+      tags: [measure]
+      summary: |
+        Start live measuring (audited). Needs the sensor: 409 sensor_busy while a recording runs. A running live
+        session is restarted. The sensor is calibrated for about 3 s first (state calibrating). If the browser
+        stops polling /measure/live/frame for 30 s the session ends by itself.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                rpm: {type: [number, 'null'], exclusiveMinimum: 0}
+                supply_hz: {type: [number, 'null'], exclusiveMinimum: 0}
+      responses:
+        '202': {description: Accepted}
+        '409': {$ref: '#/components/responses/Error'}
+  /measure/live/frame:
+    get:
+      tags: [measure]
+      summary: Latest state and frame (poll about once a second). Also keeps the session alive.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LiveState'}
+  /measure/live/stop:
+    post:
+      tags: [measure]
+      summary: Stop live measuring and release the sensor. Always 204.
+      responses:
+        '204': {description: Stopped}
+  /network/overview:
+    get:
+      tags: [network]
+      summary: Everything the Network screen shows. `saved` is filled for super_admin only.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkOverview'}
+  /network/wifi/saved/connect:
+    post:
+      tags: [network]
+      summary: |
+        Switch to a saved Wi-Fi profile (super_admin, audited). 202 = accepted; the Pi acts about a second later and
+        the caller's connection may drop. 422 if the profile is unknown.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [ssid]
+              properties:
+                ssid: {type: string, minLength: 1, maxLength: 32}
+      responses:
+        '202': {description: Accepted}
+        '503': {$ref: '#/components/responses/Error'}
+  /network/hotspot:
+    post:
+      tags: [network]
+      summary: Start or stop the Pi's own hotspot (super_admin, audited). Same asynchronous behaviour as switching Wi-Fi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [on]
+              properties:
+                on: {type: boolean}
+      responses:
+        '202': {description: Accepted}
+        '503': {$ref: '#/components/responses/Error'}
 components:
   parameters:
     MachineId:
@@ -537,6 +745,155 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
   schemas:
+    MeasureMachine:
+      type: object
+      additionalProperties: false
+      required: [id, name, kw, base]
+      properties:
+        id: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._ -]{0,31}$', description: Operator's own code, e.g. MTR-C}
+        name: {type: string, minLength: 1, maxLength: 64}
+        kw: {type: number, exclusiveMinimum: 0, maximum: 10000}
+        base: {type: string, enum: [rigid, flex]}
+        rpm: {type: [number, 'null']}
+        supply_hz: {type: [number, 'null']}
+        custom_limit: {type: [number, 'null'], description: 'mm/s; replaces the ISO zone limits'}
+    MeasurePrediction:
+      type: object
+      required: [label, confidence, probs]
+      properties:
+        label: {type: string, description: 'Normal, Unbalance, Foundation looseness or Others'}
+        confidence: {type: number, minimum: 0, maximum: 1}
+        probs: {type: object, additionalProperties: {type: number}}
+    MeasureSessionIn:
+      type: object
+      additionalProperties: false
+      required: [machine_id, at, duration_s, rms]
+      properties:
+        machine_id: {type: string}
+        at: {type: string, format: date-time}
+        duration_s: {type: integer, minimum: 1}
+        rms: {type: number, description: mm/s}
+        cnn: {oneOf: [{$ref: '#/components/schemas/MeasurePrediction'}, {type: 'null'}]}
+        xgb: {oneOf: [{$ref: '#/components/schemas/MeasurePrediction'}, {type: 'null'}]}
+    MeasureHistoryItem:
+      type: object
+      required: [machine, sessions]
+      properties:
+        machine: {$ref: '#/components/schemas/MeasureMachine'}
+        sessions:
+          type: array
+          items:
+            type: object
+            properties:
+              machine_id: {type: string}
+              at: {type: string}
+              time_synced: {type: boolean}
+              duration_s: {type: integer}
+              rms: {type: number}
+              cnn: {oneOf: [{$ref: '#/components/schemas/MeasurePrediction'}, {type: 'null'}]}
+              xgb: {oneOf: [{$ref: '#/components/schemas/MeasurePrediction'}, {type: 'null'}]}
+              by: {type: string}
+    LiveState:
+      type: object
+      required: [state, model_loaded]
+      properties:
+        state: {type: string, enum: [idle, calibrating, running, error]}
+        message: {type: [string, 'null'], description: 'For state error: sensor_unavailable, calibration_failed or internal'}
+        model_loaded: {type: boolean, description: 'false: cnn and xgb are always null (no ONNX models on the device)'}
+        frame:
+          oneOf:
+            - {$ref: '#/components/schemas/LiveMeasureFrame'}
+            - {type: 'null'}
+    LiveMeasureFrame:
+      type: object
+      description: |
+        One second of live measurement, camelCase because it is passed straight to the Measure screen. Velocity in
+        mm/s (band 10-250 Hz, gravity removed, noise profile subtracted when one was recorded), peakAccel in m/s^2.
+        Waveform: last 3 s at 100 points/s. Spectrum: 0-200 Hz step 0.5 Hz, peak amplitude in mm/s.
+      required: [elapsedSec, rms, level, min20, mean20, max20, peakAccel, readErrorPct, clipping, waveform, spectrum, peaks, at]
+      properties:
+        elapsedSec: {type: number}
+        rms: {type: object, properties: {x: {type: number}, y: {type: number}, z: {type: number}}}
+        level: {type: number, description: Strongest axis RMS}
+        min20: {type: number}
+        mean20: {type: number}
+        max20: {type: number}
+        peakAccel: {type: number}
+        readErrorPct: {type: number}
+        clipping: {type: boolean}
+        waveform: {type: object}
+        spectrum: {type: object}
+        peaks: {type: array, items: {type: object}}
+        cnn: {oneOf: [{$ref: '#/components/schemas/MeasurePrediction'}, {type: 'null'}]}
+        xgb: {oneOf: [{$ref: '#/components/schemas/MeasurePrediction'}, {type: 'null'}]}
+        at: {type: string, format: date-time}
+    NetworkOverview:
+      type: object
+      properties:
+        ssid: {type: [string, 'null']}
+        connected: {type: boolean}
+        signal: {type: [integer, 'null'], description: 'percent'}
+        ip: {type: [string, 'null']}
+        hostname: {type: [string, 'null']}
+        remote_connected: {type: boolean}
+        hotspot:
+          type: object
+          properties:
+            ssid: {type: [string, 'null']}
+            on: {type: boolean}
+            ip: {type: [string, 'null']}
+        saved:
+          type: array
+          items:
+            type: object
+            properties:
+              ssid: {type: string}
+              active: {type: boolean}
+              last_used: {type: [integer, 'null'], description: 'unix seconds'}
+    CollectRequest:
+      type: object
+      additionalProperties: false
+      required: [label, duration_s]
+      properties:
+        label: {type: string, pattern: '^[A-Za-z0-9_-]{1,32}$', description: 'normal, unbalance, looseness, others, or noise (noise = machine OFF, saves the noise profile only, no CSV)'}
+        duration_s: {type: integer, minimum: 5, maximum: 600}
+        filename: {type: string, maxLength: 80, description: 'Optional. Sanitised server side; .csv added. Recordings with the same name are appended (one sample_id each).'}
+        machine: {type: string, maxLength: 64, description: Optional machine name stored in the .meta.jsonl}
+    CollectStatus:
+      type: object
+      required: [state]
+      properties:
+        state: {type: string, enum: [idle, calibrating, waiting, recording, saving, done, error]}
+        label: {type: [string, 'null']}
+        filename: {type: [string, 'null']}
+        duration_s: {type: [integer, 'null']}
+        elapsed_s: {type: number, description: Seconds recorded so far (state recording)}
+        message: {type: [string, 'null'], description: 'Machine-readable reason for state error: sensor_unavailable, calibration_failed, quality_rejected, internal. Never a path or traceback'}
+        result: {oneOf: [{$ref: '#/components/schemas/CollectRecording'}, {type: 'null'}], description: Set in state done}
+    CollectRecording:
+      type: object
+      required: [filename, label, duration_s, rows, size_bytes, recorded_at, clock_plausible]
+      properties:
+        filename: {type: string}
+        label: {type: string}
+        machine: {type: [string, 'null']}
+        duration_s: {type: number}
+        rows: {type: integer}
+        size_bytes: {type: integer, description: Size of the CSV file at listing time}
+        recorded_at: {type: string, format: date-time}
+        clock_plausible: {type: boolean, description: false when the Pi clock was not synced (no RTC), recorded_at is then not a real time}
+        rms_mms: {type: array, items: {type: number}, minItems: 3, maxItems: 3}
+    CollectOverview:
+      type: object
+      required: [recordings, counts]
+      properties:
+        recordings:
+          type: array
+          items: {$ref: '#/components/schemas/CollectRecording'}
+        counts:
+          type: object
+          description: 'Recordings per label (lower case)'
+          additionalProperties: {type: integer}
     Error:
       type: object
       properties:
@@ -561,6 +918,7 @@ components:
       properties:
         id: {type: integer}
         username: {type: string}
+        role: {type: string, enum: [user, super_admin], description: 'super_admin: recording, Wi-Fi and hotspot control. Users made via POST /users are `user`; the owner sets roles with python -m app.manage'}
         created_at: {type: string, format: date-time}
     CreateMachineRequest:
       type: object

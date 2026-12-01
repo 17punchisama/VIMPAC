@@ -73,3 +73,30 @@
 | Rate limiter: เวลาต่อคำขอของ `RateLimiter.allow` ที่ 10,000 key บน Pi (เครื่องพัฒนา Windows: 40,000 key ใช้ 0.12 วินาที) และ RAM ที่ 10,000 key | TBD | [ ] |
 | ที่อยู่ peer จริงของ app เมื่อ cloudflared อยู่ใน bridge network (ต้องอยู่ใน `VIMPAC_TRUSTED_PROXIES`) และ `CF-Connecting-IP` จาก Cloudflare เป็น IPv6 จริงหรือไม่ (ใช้กลุ่ม /64) | ยังไม่ได้ทดสอบ | [ ] |
 | ขนาดไฟล์ SQLite และเวลาของ retention job เมื่อ audit_log เต็มเพดาน (100,000 แถว) และ `loginfail:` 5,000 แถว บนการ์ด SD จริง (รวม WAL checkpoint) | TBD | [ ] |
+
+## เพิ่มจากโหมด LAN/hotspot และการเก็บข้อมูลฝึก (2026-12-01) — ยังไม่ได้ทดสอบบน Pi จริง
+| รายการ | ค่า | ยืนยันแล้ว |
+|---|---|---|
+| `sudo bash infrastructure/host/setup-pi.sh` รันผ่านบน Pi จริง (keyfile `VIMPAC-Hotspot` ถูกโหลดโดย NetworkManager) | ยังไม่ได้ทดสอบ | [ ] |
+| Pi บูตโดยไม่มี Wi-Fi ที่จำไว้ แล้วปล่อย hotspot เอง (priority -10) และเมื่อเจอ Wi-Fi ที่จำไว้ต่อกลับได้ | ยังไม่ได้ทดสอบ | [ ] |
+| `http://vimpac.local` เปิดได้บน iOS, Android (Chrome), Windows ทั้งบน Wi-Fi ปกติและบน hotspot | ยังไม่ได้ทดสอบ | [ ] |
+| `address=/vimpac.local/10.42.0.1` ใน `/etc/NetworkManager/dnsmasq-shared.d/` ถูกใช้โดย NM บน Pi | ยังไม่ได้ทดสอบ | [ ] |
+| `make lan-config` ผ่าน (Compose >= 2.24.4, tag `!override`) และพอร์ต 80 ว่าง | ยังไม่ได้ทดสอบ (เครื่องพัฒนาไม่มี Docker) | [ ] |
+| container uid 10001 + `group_add: I2C_GID` เปิด `/dev/i2c-1` ได้ | ยังไม่ได้ทดสอบ | [ ] |
+| `python -m app.collect.recorder` ใน container อ่าน MPU6050 ได้ achieved rate ใกล้ 1 kHz, coverage >= 0.90 (พอร์ตจาก `prototype/collect_data.py` ที่เคยใช้ได้บน Pi) | ยังไม่ได้ทดสอบใน container | [ ] |
+| CSV ที่ได้ใช้กับ `prototype/train_all.py` ได้โดยไม่แก้ | ยังไม่ได้ทดสอบ | [ ] |
+| child process recorder ภายใต้ `read_only: true` + `cap_drop: ALL` เขียนได้เฉพาะ `/data/collect` | ยังไม่ได้ทดสอบ | [ ] |
+
+## เพิ่มจากวัดสด, โมเดล, บทบาท, สลับ Wi-Fi/hotspot (2026-12-01) — ยังไม่ได้ทดสอบบน Pi จริง
+| รายการ | ค่า | ยืนยันแล้ว |
+|---|---|---|
+| วัดสดบนมอเตอร์ที่เดินอยู่: ปรับแกนด้วยค่าเฉลี่ย 3 วินาที (ไม่ตรวจความนิ่ง) ให้ RMS ใกล้ค่าจากระบบเก่า (`liveplot.py`) | ยังไม่ได้ทดสอบ | [ ] |
+| CPU ของ Pi 5 ขณะวัดสด (polling 1 kHz + คำนวณ 1 ครั้ง/วินาที) และ RAM ของ container | TBD | [ ] |
+| `onnxruntime` มี wheel aarch64 สำหรับ Python 3.11 และ image build ผ่าน; โหลด `ml/models` แล้ว `GET /measure/live/frame` มี `model_loaded: true` | ยังไม่ได้ทดสอบบน Pi | [ ] |
+| ผลทำนายสดตรงกับ `prototype/predict_onnx.py` บน CSV ที่เก็บจากเครื่องเดียวกัน (ผ่านเทสต์เฉพาะรูปทรงผลลัพธ์กับโมเดลจริง ไม่ใช่ความถูกต้องของการทำนาย) | ยังไม่ได้ทดสอบ | [ ] |
+| `GET /device/status` รายงาน `sensor_ok` จริง (อ่าน WHO_AM_I จาก container) และไม่ชนกับการวัดสด/เก็บข้อมูล | ยังไม่ได้ทดสอบ | [ ] |
+| host service: คำสั่ง `INFO`, `SAVED`, `SCAN`, `UP`, `HOTSPOT`, `CONNECT` ทำงานตามที่ `vimpac-wifi-handler.sh` อธิบาย (ทดสอบแต่ละคำสั่งด้วย socat) | ยังไม่ได้ทดสอบ | [ ] |
+| `KillMode=process` ทำให้งานเบื้องหลังของ CONNECT/UP/HOTSPOT รอดหลัง handler จบ และ `RestrictAddressFamilies=AF_UNIX` พอสำหรับ nmcli | ยังไม่ได้ทดสอบ | [ ] |
+| `nmcli --ask device wifi connect` อ่านรหัสผ่านจาก stdin ได้ใน NetworkManager เวอร์ชันบน Pi | ยังไม่ได้ทดสอบ | [ ] |
+| ปิด hotspot จากเว็บแล้ว Pi กลับไปต่อ Wi-Fi ที่จำไว้ได้ (`nmcli device connect wlan0`) และเปิด hotspot จากเว็บแล้ว SSID/IP ตรงกับหน้าเครือข่าย | ยังไม่ได้ทดสอบ | [ ] |
+| ผู้ใช้ `user` เข้าหน้าเก็บข้อมูล/เครือข่ายไม่ได้ (403) และผู้ใช้คนแรกที่สร้างผ่าน CLI เป็น `super_admin` | ผ่านเทสต์อัตโนมัติ | [x] |

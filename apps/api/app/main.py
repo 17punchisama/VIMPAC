@@ -10,13 +10,17 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from fastapi import FastAPI, Request, Response
 
 from app.api.deps import STATE_CHANGING, AppContext, client_ip, origin_allowed
-from app.api.routes import auth, device, machines
+from app.api.routes import auth, collect, device, machines, measure
+from app.collect.manager import CollectManager
 from app.core.clientip import parse_trusted_proxies
 from app.core.config import Settings
 from app.core.errors import error_response, install_error_handlers
 from app.core.ratelimit import RateLimiter
 from app.core.security import configure_gate
-from app.interfaces import FixedClock, Services, UnixSocketWifi
+from app.interfaces import FixedClock, NullSensor, Services, UnixSocketWifi
+from app.live.measurer import LiveMeasurer
+from app.live.probe import ProbeSensor
+from app.models.predictor import Predictor
 from app.repositories import data
 from app.repositories.db import Database
 from app.web_static import API_CSP, SECURITY_HEADERS, install_static
@@ -53,6 +57,18 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     settings = settings or Settings.from_env()
     if services is None:
         services = Services(clock=FixedClock(settings.time_synced), wifi=UnixSocketWifi(settings.wifi_socket_path))
+    if services.collect is None:
+        services.collect = CollectManager(settings.collect_dir)
+    if services.live_measure is None:
+        services.live_measure = LiveMeasurer(
+            predictor=Predictor.load(settings.models_dir) if settings.models_dir else None,
+            noise_profile_dir=settings.collect_dir,
+        )
+    # One sensor, two users: a recording ends a running live session; live cannot start during a recording.
+    services.live_measure.collect_busy = services.collect.busy
+    services.collect.before_start = services.live_measure.stop
+    if isinstance(services.sensor, NullSensor) and settings.real_sensor:
+        services.sensor = ProbeSensor(busy=lambda: services.collect.busy() or services.live_measure.running())
     configure_gate(settings.hash_concurrency, settings.hash_wait_seconds)
     db = Database(settings.db_path, settings.busy_timeout_ms)
     db.migrate()
@@ -103,7 +119,16 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         response.headers.setdefault("Content-Security-Policy", API_CSP)
         return response
 
-    for r in (auth.public, auth.protected, device.public, device.router, machines.router, device.ws_router):
+    routers = (
+        auth.public,
+        auth.protected,
+        device.public,
+        device.router,
+        machines.router,
+        collect.router,
+        measure.router,
+    )
+    for r in (*routers, device.ws_router):
         app.include_router(r, prefix=API_PREFIX)
     # Must be last so the catch-all never shadows an API route. Deliberately unauthenticated (see web_static).
     install_static(app, settings.web_dir)

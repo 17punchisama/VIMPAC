@@ -14,7 +14,7 @@ function retryAfterOf(res: Response): number | undefined {
  * Real client. Authentication is the httpOnly session cookie set by the API
  * (ADR 0004 is still undecided: no token is ever read or stored by this code).
  */
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
     res = await fetch(BASE + path, {

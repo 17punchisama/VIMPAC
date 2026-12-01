@@ -1,0 +1,292 @@
+/** Deterministic demo data for the design screens. The device has no API for these yet (docs/requests.md). */
+import type { Base } from './iso';
+import {
+  CLASS_NAMES,
+  type AxisValues,
+  type ClassName,
+  type CollectConfig,
+  type CollectFile,
+  type CollectHandle,
+  type CollectLabel,
+  type CollectOverview,
+  type DeviceCard,
+  type LiveFrame,
+  type LiveHandle,
+  type MachineHistory,
+  type MachineSetup,
+  type MeasureMachine,
+  type MotorPeak,
+  type NetworkOverview,
+  type Prediction,
+  type Profile,
+  type Session,
+} from './types';
+import { ApiError } from '../api/client';
+import type { MeasureApi } from './api';
+
+// ---------- seeded random so demos and tests are repeatable ----------
+export function rng(seed: number) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---------- history ----------
+interface Seed {
+  m: MeasureMachine;
+  v: number[];
+  fault: ClassName;
+  /** RMS from which the model reports the fault */
+  fat: number;
+  c: number[];
+}
+
+const SEEDS: Seed[] = [
+  { m: mm('MTR-C', 'มอเตอร์ C', 7.5, 'rigid', 895, 30), v: [1.7, 1.8, 2.0, 2.3, 2.9, 3.4, 4.1, 4.6, 5.1], fault: 'Unbalance', fat: 2.8, c: [95, 94, 92, 88, 71, 79, 84, 86, 87] },
+  { m: mm('MTR-B', 'มอเตอร์ B', 11, 'flex', 1460, 50), v: [2.2, 2.3, 2.4, 2.6, 2.9, 3.1, 3.0, 3.3, 3.4], fault: 'Foundation looseness', fat: 2.9, c: [93, 91, 90, 86, 64, 70, 68, 72, 74] },
+  { m: mm('MTR-E', 'มอเตอร์ E', 4, 'rigid', 2900, 50), v: [1.9, 2.0, 2.1, 2.0, 2.2, 2.3, 2.1, 2.2, 2.2], fault: 'Normal', fat: 99, c: [92, 92, 90, 91, 90, 89, 91, 90, 91] },
+  { m: mm('MTR-A', 'มอเตอร์ A', 5.5, 'rigid', 1450, 50), v: [1.0, 1.1, 0.9, 1.2, 1.1, 1.0, 1.2, 1.1, 1.1], fault: 'Normal', fat: 99, c: [97, 96, 97, 95, 96, 97, 96, 96, 96] },
+];
+
+function mm(id: string, name: string, kw: number, base: Base, rpm: number, hz: number): MeasureMachine {
+  return { id, name, kw, base, rpm, supplyHz: hz, customLimit: null };
+}
+
+const TIMES = ['09:40', '10:15', '14:02', '09:58', '13:30', '10:44', '09:20', '15:05', '09:40'];
+const DURS = [134, 90, 120, 105, 150, 120, 110, 130, 134];
+/** weekly from Monday 2026-10-05 (device time) */
+const FIRST_DAY = Date.UTC(2026, 9, 5);
+
+export function predictionFor(label: ClassName, confidence: number, jitter = 0): Prediction {
+  const rest = CLASS_NAMES.filter((n) => n !== label);
+  const left = 1 - confidence;
+  const w = [0.6 + jitter, 0.3, 0.1];
+  const probs = {} as Record<ClassName, number>;
+  probs[label] = confidence;
+  rest.forEach((n, i) => (probs[n] = (left * w[i]) / w.reduce((a, b) => a + b, 0)));
+  return { label, confidence, probs };
+}
+
+export function buildHistory(): MachineHistory[] {
+  return SEEDS.map((s) => ({
+    machine: s.m,
+    sessions: s.v.map((v, i): Session => {
+      const date = new Date(FIRST_DAY + i * 7 * 86400000);
+      const [hh, mi] = TIMES[i].split(':').map(Number);
+      date.setUTCHours(hh - 7, mi); // shown as Thailand time (UTC+7)
+      const label: ClassName = v >= s.fat ? s.fault : 'Normal';
+      return {
+        machineId: s.m.id,
+        at: date.toISOString(),
+        durationSec: DURS[i],
+        rms: v,
+        cnn: predictionFor(label, s.c[i] / 100),
+        by: i % 3 === 2 ? 'วิศวกร 2' : 'วิศวกร 1',
+      };
+    }),
+  }));
+}
+
+// ---------- live signal ----------
+const SPEC_STEP = 0.5;
+const SPEC_MAX = 200;
+
+/** Shape of the demo signal for each axis relative to the strongest (Z). */
+const AXIS_SHARE = { x: 0.67, y: 0.41, z: 1 };
+
+export function liveFrame(setup: MachineSetup, level: number, elapsedSec: number, rand: () => number, fault: ClassName, at: string): LiveFrame {
+  const f1 = setup.rpm ? setup.rpm / 60 : 15;
+  const f2 = f1 * 2;
+  const f50 = setup.supplyHz ? setup.supplyHz * 2 : null;
+  const rms: AxisValues = { x: level * AXIS_SHARE.x, y: level * AXIS_SHARE.y, z: level };
+  const share = { one: 0.9, two: 0.06, line: f50 ? 0.04 : 0 };
+  const amp = (r: number, p: number) => r * Math.sqrt(2 * p);
+
+  // 3 s at 100 points/s
+  const N = 300;
+  const t = Array.from({ length: N }, (_, i) => elapsedSec - 3 + (i * 3) / N);
+  const wave = (r: number) =>
+    t.map((tt) => {
+      const a1 = amp(r, share.one) * Math.sin(2 * Math.PI * f1 * tt);
+      const a2 = amp(r, share.two) * Math.sin(2 * Math.PI * f2 * tt + 0.7);
+      const a3 = f50 ? amp(r, share.line) * Math.sin(2 * Math.PI * f50 * tt + 1.3) : 0;
+      return a1 + a2 + a3 + (rand() - 0.5) * r * 0.08;
+    });
+
+  const hz = Array.from({ length: SPEC_MAX / SPEC_STEP + 1 }, (_, i) => i * SPEC_STEP);
+  const peak = (r: number, p: number) => amp(r, p) * 0.9;
+  const spec = (r: number) =>
+    hz.map((h) => {
+      const bump = (c: number, a: number) => a * Math.exp(-(((h - c) / 0.9) ** 2));
+      return 0.03 + rand() * 0.04 + bump(f1, peak(r, share.one)) + bump(f2, peak(r, share.two)) + (f50 ? bump(f50, peak(r, share.line)) : 0);
+    });
+
+  const peaks: MotorPeak[] = [
+    { label: '1× รอบหมุน', hz: f1, x: peak(rms.x, share.one), y: peak(rms.y, share.one), z: peak(rms.z, share.one) },
+    { label: '2× รอบหมุน', hz: f2, x: peak(rms.x, share.two), y: peak(rms.y, share.two), z: peak(rms.z, share.two) },
+  ];
+  if (f50) peaks.push({ label: '2× ความถี่ไฟ', hz: f50, x: peak(rms.x, share.line), y: peak(rms.y, share.line), z: peak(rms.z, share.line) });
+
+  const conf = 0.8 + rand() * 0.1;
+  return {
+    elapsedSec,
+    rms,
+    level,
+    min20: level * 0.91,
+    mean20: level * 0.98,
+    max20: level * 1.06,
+    peakAccel: level * 1.85,
+    readErrorPct: 0.3,
+    clipping: false,
+    waveform: { t, x: wave(rms.x), y: wave(rms.y), z: wave(rms.z) },
+    spectrum: { hz, x: spec(rms.x), y: spec(rms.y), z: spec(rms.z) },
+    peaks,
+    cnn: predictionFor(fault, conf + 0.04),
+    xgb: predictionFor(fault, conf - 0.02),
+    at,
+  };
+}
+
+// ---------- the mock API ----------
+const COLLECT_SEED: CollectFile[] = [
+  { filename: 'normal_mtrA_01.csv', label: 'NORMAL', machineName: 'มอเตอร์ A', durationSec: 60, rows: 59812, sizeMb: 1.9, at: '2026-11-29T07:20:00Z' },
+  { filename: 'unbal_mtrC_50g.csv', label: 'UNBALANCE', machineName: 'มอเตอร์ C', durationSec: 60, rows: 59790, sizeMb: 1.9, at: '2026-11-29T07:05:00Z' },
+  { filename: 'loose_mtrB_bolt.csv', label: 'LOOSENESS', machineName: 'มอเตอร์ B', durationSec: 30, rows: 29904, sizeMb: 0.9, at: '2026-11-28T09:41:00Z' },
+  { filename: 'normal_mtrE_01.csv', label: 'NORMAL', machineName: 'มอเตอร์ E', durationSec: 60, rows: 59811, sizeMb: 1.9, at: '2026-11-28T03:12:00Z' },
+];
+const COUNT_SEED: Record<CollectLabel, number> = { NORMAL: 14, UNBALANCE: 9, LOOSENESS: 6, OTHERS: 3 };
+
+export interface MockMeasureOptions {
+  /** wall-clock ms between live frames */
+  liveIntervalMs?: number;
+  /** collection seconds simulated per 300 ms tick (demo speed) */
+  collectSpeed?: number;
+  /** 'super_admin' lets the demo user see the training-data screen */
+  role?: Profile['role'];
+}
+
+export function createMockMeasureApi(opts: MockMeasureOptions = {}): MeasureApi {
+  const { liveIntervalMs = 1000, collectSpeed = 6, role = 'super_admin' } = opts;
+  const history = buildHistory();
+  const collect: CollectOverview = { files: [...COLLECT_SEED], counts: { ...COUNT_SEED } };
+  const net: NetworkOverview = {
+    ssid: 'Factory-Line2',
+    signal: 'สัญญาณดี',
+    ip: '192.168.1.42',
+    host: 'vimpac.local',
+    remote: { connected: true, via: 'vimpac.site · Cloudflare Tunnel' },
+    hotspot: { ssid: 'Pi5-Control', on: false, ip: '10.42.0.1' },
+    saved: [
+      { ssid: 'Factory-Line2', active: true, lastUsed: null },
+      { ssid: 'Lab-KMITL', active: false, lastUsed: '27 พ.ย.' },
+      { ssid: 'iPhone-Hotspot', active: false, lastUsed: '20 พ.ย.' },
+    ],
+  };
+  const delay = <T,>(v: T) => new Promise<T>((r) => setTimeout(() => r(structuredClone(v)), 30));
+
+  return {
+    mode: 'mock',
+    profile: () => delay<Profile>({ displayName: 'วิศวกร 1', initials: 'E1', role }),
+    deviceCard: () =>
+      delay<DeviceCard>({ name: 'VIMPAC-01', sensorOk: true, sensorText: 'เซ็นเซอร์ MPU-6050 พร้อม', wifi: net.ssid ?? '—', ip: net.ip }),
+    history: () => delay(history),
+    saveSession: async (s) => {
+      history.find((h) => h.machine.id === s.machineId)?.sessions.push(s);
+    },
+    registerMachine: async (setup) => {
+      if (history.some((h) => h.machine.id === setup.id)) return;
+      history.push({ machine: { id: setup.id, name: setup.name, kw: setup.kw, base: setup.base, rpm: setup.rpm, supplyHz: setup.supplyHz, customLimit: setup.customLimit }, sessions: [] });
+    },
+    startLive(setup, onFrame): LiveHandle {
+      const rand = rng(7);
+      const seedLevel = history.find((h) => h.machine.id === setup.id)?.sessions.at(-1)?.rms ?? 1.5;
+      let elapsed = 0;
+      const limitFault: ClassName = seedLevel >= 2.8 ? 'Unbalance' : 'Normal';
+      const levels: number[] = [];
+      const tick = () => {
+        elapsed += 1;
+        const level = seedLevel * (0.95 + rand() * 0.1);
+        levels.push(level);
+        onFrame(liveFrame(setup, level, elapsed, rand, limitFault, new Date().toISOString()));
+      };
+      tick();
+      const timer = setInterval(tick, liveIntervalMs);
+      return {
+        cancel: () => clearInterval(timer),
+        finish: () => {
+          clearInterval(timer);
+          const rms = levels.length ? levels.reduce((a, b) => a + b, 0) / levels.length : seedLevel;
+          return {
+            machineId: setup.id,
+            at: new Date().toISOString(),
+            durationSec: Math.max(1, elapsed),
+            rms,
+            cnn: predictionFor(limitFault, 0.87),
+            by: 'วิศวกร 1',
+          };
+        },
+      };
+    },
+    collectOverview: () => delay(collect),
+    collectMachines: async () => history.map((h) => ({ id: h.machine.id, name: h.machine.name })),
+    collectArchiveUrl: null,
+    startCollect(cfg: CollectConfig, cb): CollectHandle {
+      if (role !== 'super_admin') throw new ApiError('http', 403, 'เฉพาะ Super admin');
+      let done = 0;
+      let timer: ReturnType<typeof setInterval> | undefined;
+      cb.onState('calibrating');
+      const ready = setTimeout(() => cb.onState('waiting'), 50);
+      return {
+        record: async () => {
+          cb.onState('recording');
+          timer = setInterval(() => {
+            done = Math.min(cfg.durationSec, done + collectSpeed);
+            cb.onProgress({ doneSec: done, totalSec: cfg.durationSec, mb: (done / 60) * 1.9 });
+            if (done >= cfg.durationSec) {
+              clearInterval(timer);
+              if (cfg.noise) return cb.onDone(null);
+              const name = history.find((h) => h.machine.id === cfg.machineId)?.machine.name ?? cfg.machineId;
+              const file: CollectFile = {
+                filename: cfg.filename.toLowerCase().endsWith('.csv') ? cfg.filename : `${cfg.filename}.csv`,
+                label: cfg.label,
+                machineName: name,
+                durationSec: cfg.durationSec,
+                rows: cfg.durationSec * 997,
+                sizeMb: Math.round((cfg.durationSec / 60) * 19) / 10,
+                at: new Date().toISOString(),
+              };
+              collect.files.unshift(file);
+              collect.counts[cfg.label] += 1;
+              cb.onDone(file);
+            }
+          }, 300);
+        },
+        cancel: () => {
+          clearTimeout(ready);
+          if (timer) clearInterval(timer);
+        },
+      };
+    },
+    network: () => delay(net),
+    connectWifi: async (ssid, password) => {
+      if (!ssid.trim() || !password) throw new ApiError('http', 400, 'กรอกชื่อ Wi-Fi และรหัสผ่าน', 'invalid');
+      net.saved.forEach((s) => (s.active = false));
+      const found = net.saved.find((s) => s.ssid === ssid);
+      if (found) found.active = true;
+      else net.saved.unshift({ ssid, active: true, lastUsed: null });
+      net.ssid = ssid;
+    },
+    connectSaved: async (ssid) => {
+      net.saved.forEach((s) => (s.active = s.ssid === ssid));
+      net.ssid = ssid;
+    },
+    setHotspot: async (on) => {
+      net.hotspot.on = on;
+    },
+  };
+}

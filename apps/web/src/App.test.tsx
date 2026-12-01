@@ -6,7 +6,7 @@ import { connection, tracked } from './api/connection';
 import { createMockApi, DEMO_PASSWORD, DEMO_USER, type Scenario } from './api/mock';
 import { ApiProvider } from './context';
 
-function setup(scenario: Scenario = 'normal', hash = '#/') {
+function setup(scenario: Scenario = 'normal', hash = '#/devices') {
   window.location.hash = hash;
   connection.reset();
   const h = createMockApi({ scenario, liveIntervalMs: 50 });

@@ -31,7 +31,7 @@ protected = APIRouter(dependencies=[Depends(require_user)])
 
 
 def _user_out(row: Any) -> dict[str, Any]:
-    return {"id": row["id"], "username": row["username"], "created_at": row["created_at"]}
+    return {"id": row["id"], "username": row["username"], "role": row["role"], "created_at": row["created_at"]}
 
 
 @public.post("/auth/login", response_model=User)
@@ -165,7 +165,7 @@ def create_user(
     pw_hash = hash_password(body.password)
     try:
         with ctx.db.transaction() as conn:
-            uid = users_repo.create_user(conn, body.username, pw_hash)
+            uid = users_repo.create_user(conn, body.username, pw_hash, role="user")
             audit.write(conn, user["id"], "users.create", target=body.username, time_synced=_synced(ctx))
             return _user_out(users_repo.get_by_id(conn, uid))
     except sqlite3.IntegrityError:

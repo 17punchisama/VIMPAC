@@ -79,6 +79,10 @@ class HostWifi(Protocol):
     def status(self) -> WifiStatus: ...
     def scan(self) -> list[dict[str, Any]]: ...
     def connect(self, ssid: str, password: str) -> None: ...
+    def info(self) -> dict[str, Any]: ...
+    def saved(self) -> list[dict[str, Any]]: ...
+    def activate(self, ssid: str) -> None: ...
+    def hotspot(self, on: bool) -> None: ...
 
 
 # ---- null implementations (no sensor / analysis yet) ----
@@ -130,25 +134,50 @@ class FixedRemote:
         return False
 
 
+def _split_nmcli(line: str) -> list[str]:
+    """Split a `nmcli -t` line on unescaped colons and undo the \\: and \\\\ escapes."""
+    out, cur, i = [], [], 0
+    while i < len(line):
+        ch = line[i]
+        if ch == "\\" and i + 1 < len(line):
+            cur.append(line[i + 1])
+            i += 2
+            continue
+        if ch == ":":
+            out.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+        i += 1
+    out.append("".join(cur))
+    return out
+
+
+def _clean(value: str, what: str) -> str:
+    if any(ord(c) < 32 or ord(c) == 127 for c in value):
+        raise ValueError(what)
+    return value
+
+
 class UnixSocketWifi:
     """Client for the host Wi-Fi service (infrastructure/host/vimpac-wifi-handler.sh).
 
-    Fixed command set only. MVP uses STATUS (read-only). SCAN and CONNECT are stretch goal stage 3 and
-    are deliberately not sent: the API returns 501. No free-form command is ever built from user input.
+    Fixed command set only; no free-form command is ever built from user input. Values are checked for control
+    characters (tab and newline are the protocol separators) before they are sent.
     """
 
     def __init__(self, path: str, timeout: float = 3.0) -> None:
         self.path = path
         self.timeout = timeout
 
-    def _request(self, line: str) -> list[str]:
+    def _request(self, line: str, timeout: float | None = None) -> list[str]:
         if not hasattr(socket, "AF_UNIX"):
             raise WifiUnavailable()
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-                s.settimeout(self.timeout)
+                s.settimeout(timeout or self.timeout)
                 s.connect(self.path)
-                s.sendall((line + "\n").encode("ascii"))
+                s.sendall((line + "\n").encode("utf-8"))
                 s.shutdown(socket.SHUT_WR)
                 data = b""
                 while len(data) < 65536:
@@ -173,11 +202,57 @@ class UnixSocketWifi:
         connected = state.startswith("100") and ssid not in (None, "--")
         return WifiStatus(connected=connected, ssid=ssid if connected else None)
 
+    def info(self) -> dict[str, Any]:
+        f: dict[str, str] = {}
+        for ln in self._request("INFO"):
+            key, _, value = ln.partition(":")
+            f[key] = value
+        sig = f.get("SIGNAL", "")
+        return {
+            "hostname": f.get("HOSTNAME") or None,
+            "ip": f.get("IP") or None,
+            "signal": int(sig) if sig.isdigit() else None,
+            "hotspot_ssid": f.get("HOTSPOT_SSID") or None,
+            "hotspot_on": f.get("HOTSPOT_ON") == "yes",
+            "hotspot_ip": f.get("HOTSPOT_IP") or None,
+        }
+
     def scan(self) -> list[dict[str, Any]]:
-        raise WifiNotImplemented()
+        best: dict[str, dict[str, Any]] = {}
+        for ln in self._request("SCAN", timeout=20):
+            parts = _split_nmcli(ln)
+            if len(parts) < 3 or not parts[0]:
+                continue
+            ssid, signal, sec = parts[0], parts[1], parts[2]
+            item = {"ssid": ssid, "signal": int(signal) if signal.isdigit() else 0, "secured": sec not in ("", "--")}
+            if ssid not in best or item["signal"] > best[ssid]["signal"]:
+                best[ssid] = item
+        return sorted(best.values(), key=lambda x: -x["signal"])
+
+    def saved(self) -> list[dict[str, Any]]:
+        out = []
+        for ln in self._request("SAVED"):
+            parts = _split_nmcli(ln)
+            if len(parts) < 3 or not parts[0]:
+                continue
+            ts = parts[2]
+            out.append(
+                {
+                    "ssid": parts[0],
+                    "active": parts[1] == "yes",
+                    "last_used": int(ts) if ts.isdigit() and int(ts) else None,
+                }
+            )
+        return out
 
     def connect(self, ssid: str, password: str) -> None:
-        raise WifiNotImplemented()
+        self._request(f"CONNECT\t{_clean(ssid, 'ssid')}\t{_clean(password, 'password')}")
+
+    def activate(self, ssid: str) -> None:
+        self._request(f"UP\t{_clean(ssid, 'ssid')}")
+
+    def hotspot(self, on: bool) -> None:
+        self._request("HOTSPOT\t" + ("on" if on else "off"))
 
 
 @dataclass
@@ -189,3 +264,5 @@ class Services:
     clock: ClockProbe = field(default_factory=lambda: FixedClock(False))
     remote: RemoteProbe = field(default_factory=FixedRemote)
     wifi: HostWifi | None = None
+    collect: Any = None  # app.collect.manager.CollectManager; created by create_app when None
+    live_measure: Any = None  # app.live.measurer.LiveMeasurer; created by create_app when None

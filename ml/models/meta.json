@@ -1,0 +1,27 @@
+{
+  "classes": [
+    "normal",
+    "abnormal"
+  ],
+  "fs_hz": 250.0,
+  "window": 512,
+  "step": 256,
+  "n_bins": 257,
+  "n_bands": 16,
+  "xgboost": {
+    "input": [
+      null,
+      57
+    ],
+    "output": "probabilities"
+  },
+  "cnn1d": {
+    "input": [
+      null,
+      3,
+      257
+    ],
+    "output": "logits (apply softmax)"
+  },
+  "preprocess": "fft_features.py: DC removed, Hann, rfft magnitude*2/N per axis; cnn=log1p(spectrum)"
+}

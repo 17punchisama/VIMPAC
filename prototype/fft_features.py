@@ -4,26 +4,46 @@ Every window of 3-axis velocity (mm/s) becomes one magnitude spectrum per axis.
   * CNN input     : (3, N_BINS) log1p magnitude spectrum
   * XGBoost input : band energies + spectral statistics computed from the same spectrum
 """
+import os
+import sys
+
 import numpy as np
 import pandas as pd
-from scipy.signal import resample_poly
-from fractions import Fraction
+
+# Same resampler as the live path (apps/api/app/live/measurer.py): training and serving must see the same signal.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "apps", "api"))
+from app.analysis.preprocess import resample_fft  # noqa: E402
 
 FS = 250.0            # common sample rate (Hz) every recording is converted to
 WINDOW = 512          # samples per window (~2 s)
 STEP = 256
 N_BINS = WINDOW // 2 + 1
 N_BANDS = 16          # linear bands from 0 Hz to Nyquist
-LABELS = ["normal", "abnormal"]
+# The four classes of the dashboard. A model may be trained on a subset (train_all.py records the used classes in
+# meta.json); the order here is the class order of a full model.
+LABELS = ["normal", "unbalance", "looseness", "others"]
 AXES = ("vx_mms", "vy_mms", "vz_mms")
 
 
 def label_to_class(raw: str) -> int | None:
-    """normal* -> 0, still -> skipped, anything else (wear, abnormal, ...) -> 1."""
+    """CSV label -> index in LABELS, or None to skip the recording.
+
+    normal*                      -> normal
+    unbalance* / imbalance*      -> unbalance
+    loose* (looseness, loosening)-> looseness
+    still / noise                -> skipped (machine OFF: not a class)
+    anything else (wear, abnormal, others, ...) -> others
+    """
     s = str(raw).strip().lower()
-    if s == "still":
+    if s in ("still", "noise", "noise_profile", "unspecified", ""):
         return None
-    return 0 if s.startswith("normal") else 1
+    if s.startswith("normal"):
+        return 0
+    if s.startswith(("unbalance", "imbalance")):
+        return 1
+    if s.startswith("loose"):
+        return 2
+    return 3
 
 
 def to_common_rate(data: np.ndarray, t: np.ndarray) -> tuple[np.ndarray, float]:
@@ -31,8 +51,7 @@ def to_common_rate(data: np.ndarray, t: np.ndarray) -> tuple[np.ndarray, float]:
     rate = (len(t) - 1) / (t[-1] - t[0])
     if abs(rate - FS) <= 0.02 * FS:
         return data, rate
-    frac = Fraction(FS / rate).limit_denominator(100)
-    return resample_poly(data, frac.numerator, frac.denominator, axis=0), rate
+    return resample_fft(data, rate, FS), rate
 
 
 def read_recordings(path: str) -> list[dict]:

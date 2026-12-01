@@ -9,3 +9,7 @@ argon2-cffi>=25.1.0,<26     # password hashing (argon2id)
 # sensor-signal (approved by the user 2026-11-28). Tested with numpy 1.24.3 on Python 3.11 only.
 numpy>=1.24,<2
 smbus2>=0.4,<1  # I2C access on the Pi (imported lazily by app.sensor.mpu6050.open_smbus2_bus)
+
+# ml-anomaly: runs ml/models/*.onnx for the live prediction (imported lazily; without it the dashboard shows
+# "no model"). Added 2026-12-01 together with the live view (user asked for items 1-6 of the readiness list).
+onnxruntime>=1.18,<2

@@ -1,0 +1,293 @@
+import { api as deviceApi, apiMode } from '../api';
+import { ApiError } from '../api/client';
+import { request } from '../api/real';
+import { createMockMeasureApi } from './mock';
+import type {
+  CollectConfig,
+  CollectFile,
+  CollectHandle,
+  CollectLabel,
+  CollectRunState,
+  CollectOverview,
+  DeviceCard,
+  LiveFrame,
+  LiveHandle,
+  MachineHistory,
+  MachineSetup,
+  NetworkOverview,
+  Prediction,
+  Profile,
+  Session,
+} from './types';
+
+export interface CollectProgress {
+  doneSec: number;
+  totalSec: number;
+  mb: number;
+}
+
+export interface CollectCallbacks {
+  onState(s: CollectRunState): void;
+  onProgress(p: CollectProgress): void;
+  onDone(f: CollectFile | null): void;
+  onError(e: ApiError): void;
+}
+
+export interface CollectMachine {
+  id: string;
+  name: string;
+}
+
+/** What the design screens need from the device. `real` talks to /api/v1 (contracts/openapi.yaml), `mock` is a demo. */
+export interface MeasureApi {
+  mode: 'mock' | 'real';
+  profile(): Promise<Profile>;
+  deviceCard(): Promise<DeviceCard>;
+  history(): Promise<MachineHistory[]>;
+  saveSession(s: Session): Promise<void>;
+  registerMachine(setup: MachineSetup): Promise<void>;
+  startLive(setup: MachineSetup, onFrame: (f: LiveFrame) => void, onError?: (e: ApiError) => void): LiveHandle;
+  collectMachines(): Promise<CollectMachine[]>;
+  collectOverview(): Promise<CollectOverview>;
+  startCollect(cfg: CollectConfig, cb: CollectCallbacks): CollectHandle;
+  /** URL of the zip with every recording, or null when the mode cannot download. */
+  collectArchiveUrl: string | null;
+  network(): Promise<NetworkOverview>;
+  connectWifi(ssid: string, password: string): Promise<void>;
+  connectSaved(ssid: string): Promise<void>;
+  setHotspot(on: boolean): Promise<void>;
+}
+
+export const NOT_AVAILABLE_CODE = 'not_implemented';
+
+interface HistoryDto {
+  machine: { id: string; name: string; kw: number; base: 'rigid' | 'flex'; rpm: number | null; supply_hz: number | null; custom_limit: number | null };
+  sessions: { machine_id: string; at: string; duration_s: number; rms: number; cnn: Prediction | null; by: string }[];
+}
+
+interface OverviewDto {
+  ssid: string | null;
+  connected: boolean;
+  signal: number | null;
+  ip: string | null;
+  hostname: string | null;
+  remote_connected: boolean;
+  hotspot: { ssid: string | null; on: boolean; ip: string | null };
+  saved: { ssid: string; active: boolean; last_used: number | null }[];
+}
+
+const thaiShort = (unix: number | null) =>
+  unix ? new Date(unix * 1000).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', timeZone: 'Asia/Bangkok' }) : null;
+
+const toOverview = (n: OverviewDto): NetworkOverview => ({
+  ssid: n.ssid,
+  signal: n.connected ? (n.signal !== null ? `สัญญาณ ${n.signal}%` : 'เชื่อมต่อแล้ว') : 'ไม่ได้เชื่อมต่อ',
+  ip: n.ip ?? '—',
+  host: n.hostname ? `${n.hostname}.local` : '—',
+  remote: { connected: n.remote_connected, via: 'Cloudflare Tunnel' },
+  hotspot: { ssid: n.hotspot.ssid ?? '—', on: n.hotspot.on, ip: n.hotspot.ip ?? '—' },
+  saved: n.saved.map((x) => ({ ssid: x.ssid, active: x.active, lastUsed: thaiShort(x.last_used) })),
+});
+
+const LIVE_ERRORS: Record<string, string> = {
+  sensor_unavailable: 'อ่านเซ็นเซอร์ไม่ได้ ตรวจสาย I2C และการต่อ MPU-6050',
+  sensor_busy: 'เซ็นเซอร์กำลังถูกใช้เก็บข้อมูลฝึกโมเดล รอให้บันทึกเสร็จก่อน',
+  internal: 'อ่านสัญญาณไม่สำเร็จ ลองใหม่อีกครั้ง',
+};
+
+const POLL_MS = 1000;
+
+function realStartLive(setup: MachineSetup, onFrame: (f: LiveFrame) => void, onError?: (e: ApiError) => void): LiveHandle {
+  let over = false;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const levels: number[] = [];
+  let lastCnn: Prediction | null = null;
+  let elapsed = 0;
+  const stopPolling = () => {
+    over = true;
+    if (timer) clearInterval(timer);
+  };
+  const fail = (e: unknown) => {
+    stopPolling();
+    const err = e instanceof ApiError ? e : new ApiError('network', 0, String(e));
+    onError?.(new ApiError(err.kind, err.status, LIVE_ERRORS[err.code ?? ''] ?? err.message, err.code));
+  };
+  const poll = async () => {
+    try {
+      const st = await request<{ state: string; message: string | null; frame: LiveFrame | null }>('GET', '/measure/live/frame');
+      if (over) return;
+      if (st.state === 'error') return fail(new ApiError('http', 503, '', st.message ?? 'internal'));
+      if (st.state === 'idle') return fail(new ApiError('http', 409, 'การวัดสดหยุดแล้ว ลองเริ่มใหม่', 'idle'));
+      if (st.frame) {
+        elapsed = st.frame.elapsedSec;
+        levels.push(st.frame.level);
+        if (st.frame.cnn) lastCnn = st.frame.cnn;
+        onFrame(st.frame);
+      }
+    } catch (e) {
+      fail(e);
+    }
+  };
+  request('POST', '/measure/live/start', { rpm: setup.rpm, supply_hz: setup.supplyHz })
+    .then(() => {
+      if (!over) timer = setInterval(() => void poll(), POLL_MS);
+    })
+    .catch(fail);
+  const release = () => {
+    const running = !over;
+    stopPolling();
+    if (running || levels.length) request('POST', '/measure/live/stop').catch(() => undefined);
+  };
+  return {
+    cancel: release,
+    finish: () => {
+      release();
+      const rms = levels.length ? levels.reduce((a, b) => a + b, 0) / levels.length : 0;
+      return { machineId: setup.id, at: new Date().toISOString(), durationSec: Math.max(1, Math.round(elapsed)), rms, cnn: lastCnn, by: '' };
+    },
+  };
+}
+
+export const realMeasureApi: MeasureApi = {
+  mode: 'real',
+  profile: async () => {
+    const me = await deviceApi.me();
+    return { displayName: me.username, initials: me.username.slice(0, 2).toUpperCase(), role: me.role === 'super_admin' ? 'super_admin' : 'user' };
+  },
+  deviceCard: async () => {
+    const [st, net] = await Promise.all([deviceApi.deviceStatus(), request<OverviewDto>('GET', '/network/overview')]);
+    return {
+      name: net.hostname ?? 'VIMPAC',
+      sensorOk: st.sensor_ok,
+      sensorText: st.sensor_ok ? 'เซ็นเซอร์ MPU-6050 พร้อม' : 'เซ็นเซอร์มีปัญหา',
+      wifi: net.ssid ?? '—',
+      ip: net.ip ?? '—',
+    };
+  },
+  history: async () => {
+    const h = await request<HistoryDto[]>('GET', '/measure/history');
+    return h.map(({ machine: m, sessions }) => ({
+      machine: { id: m.id, name: m.name, kw: m.kw, base: m.base, rpm: m.rpm, supplyHz: m.supply_hz, customLimit: m.custom_limit },
+      sessions: sessions.map((s) => ({ machineId: s.machine_id, at: s.at, durationSec: s.duration_s, rms: s.rms, cnn: s.cnn, by: s.by })),
+    }));
+  },
+  saveSession: (s) =>
+    request('POST', '/measure/sessions', { machine_id: s.machineId, at: s.at, duration_s: s.durationSec, rms: s.rms, cnn: s.cnn, xgb: null }).then(() => undefined),
+  registerMachine: (m) =>
+    request('POST', '/measure/machines', { id: m.id, name: m.name, kw: m.kw, base: m.base, rpm: m.rpm, supply_hz: m.supplyHz, custom_limit: m.customLimit }).then(() => undefined),
+  startLive: realStartLive,
+  collectMachines: async () => (await realMeasureApi.history()).map((h) => ({ id: h.machine.id, name: h.machine.name })),
+  collectOverview: async () => {
+    const o = await request<{ recordings: RecordingDto[]; counts: Record<string, number> }>('GET', '/collect/recordings');
+    const counts: Record<CollectLabel, number> = { NORMAL: 0, UNBALANCE: 0, LOOSENESS: 0, OTHERS: 0 };
+    for (const [k, n] of Object.entries(o.counts)) counts[toLabel(k)] += n;
+    return { files: o.recordings.map(toFile), counts };
+  },
+  collectArchiveUrl: '/api/v1/collect/archive.zip',
+  startCollect: realStartCollect,
+  network: async () => toOverview(await request<OverviewDto>('GET', '/network/overview')),
+  connectWifi: (ssid, password) => request('POST', '/network/wifi/connect', { ssid, password }).then(() => undefined),
+  connectSaved: (ssid) => request('POST', '/network/wifi/saved/connect', { ssid }).then(() => undefined),
+  setHotspot: (on) => request('POST', '/network/hotspot', { on }).then(() => undefined),
+};
+
+interface RecordingDto {
+  filename: string;
+  label: string;
+  machine?: string | null;
+  duration_s: number;
+  rows: number;
+  size_bytes: number;
+  recorded_at: string;
+}
+
+const toLabel = (raw: string): CollectLabel => {
+  const u = raw.toUpperCase();
+  return u === 'NORMAL' || u === 'UNBALANCE' || u === 'LOOSENESS' ? u : 'OTHERS';
+};
+
+const toFile = (r: RecordingDto): CollectFile => ({
+  filename: r.filename,
+  label: toLabel(r.label),
+  machineName: r.machine || '—',
+  durationSec: Math.round(r.duration_s),
+  rows: r.rows,
+  sizeMb: Math.round((r.size_bytes / 1e6) * 10) / 10,
+  at: r.recorded_at,
+});
+
+const COLLECT_ERRORS: Record<string, string> = {
+  sensor_unavailable: 'อ่านเซ็นเซอร์ไม่ได้ ตรวจสาย I2C และการต่อ MPU-6050',
+  calibration_failed: 'เซ็นเซอร์ขยับหรือสั่นตอนเตรียม ปิดมอเตอร์ วางเซ็นเซอร์ให้นิ่ง แล้วลองใหม่',
+  quality_rejected: 'อ่านข้อมูลได้ไม่ครบ ระบบไม่บันทึกไฟล์นี้ ลองใหม่',
+  cancelled: 'ยกเลิกการบันทึกแล้ว',
+  internal: 'การบันทึกล้มเหลว ลองใหม่อีกครั้ง',
+  collect_busy: 'มีการบันทึกอื่นกำลังทำงานอยู่',
+  insufficient_storage: 'พื้นที่เก็บข้อมูลบนอุปกรณ์เหลือน้อย',
+};
+const collectError = (code: string | undefined, fallback: string) => COLLECT_ERRORS[code ?? ''] ?? fallback;
+
+interface StatusDto {
+  state: 'idle' | 'calibrating' | 'waiting' | 'recording' | 'saving' | 'done' | 'error';
+  duration_s: number | null;
+  elapsed_s: number;
+  message: string | null;
+  result: RecordingDto | null;
+}
+const MB_PER_SEC = (1000 * 33) / 1e6; // about 33 bytes per CSV row at 1 kHz
+
+function realStartCollect(cfg: CollectConfig, cb: CollectCallbacks): CollectHandle {
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let over = false;
+  let last = '';
+  const stop = () => {
+    over = true;
+    if (timer) clearInterval(timer);
+  };
+  const fail = (e: unknown) => {
+    stop();
+    const err = e instanceof ApiError ? e : new ApiError('network', 0, String(e));
+    cb.onError(new ApiError(err.kind, err.status, collectError(err.code, err.message), err.code));
+  };
+  const poll = async () => {
+    try {
+      const st = await request<StatusDto>('GET', '/collect/status');
+      if (over) return;
+      if (st.state === 'error') return fail(new ApiError('http', 500, '', st.message ?? 'internal'));
+      if (st.state === 'done') {
+        stop();
+        return cb.onDone(st.result ? toFile(st.result) : null);
+      }
+      if (st.state === 'idle') return fail(new ApiError('http', 500, '', 'cancelled'));
+      if (st.state !== last) {
+        last = st.state;
+        cb.onState(st.state);
+      }
+      if (st.state === 'recording') {
+        cb.onProgress({ doneSec: Math.floor(st.elapsed_s), totalSec: st.duration_s ?? cfg.durationSec, mb: st.elapsed_s * MB_PER_SEC });
+      }
+    } catch (e) {
+      fail(e);
+    }
+  };
+  request('POST', '/collect', {
+    label: cfg.noise ? 'noise' : cfg.label.toLowerCase(),
+    duration_s: cfg.durationSec,
+    filename: cfg.filename,
+    machine: cfg.machineName || undefined,
+  })
+    .then(() => {
+      if (!over) timer = setInterval(() => void poll(), 500);
+    })
+    .catch(fail);
+  return {
+    record: () => request<void>('POST', '/collect/record').then(() => undefined),
+    cancel: () => {
+      const running = !over;
+      stop();
+      if (running) request('POST', '/collect/cancel').catch(() => undefined);
+    },
+  };
+}
+
+export const measureApi: MeasureApi = apiMode === 'mock' ? createMockMeasureApi() : realMeasureApi;

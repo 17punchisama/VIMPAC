@@ -1,5 +1,5 @@
 # Owner: infra-devops.
-.PHONY: dev test lint web-build build-arm64 check-secrets compose-config compose-config-real quick-tunnel-up quick-tunnel-down quick-tunnel-config
+.PHONY: ml-test lan-up lan-down lan-config dev test lint web-build build-arm64 check-secrets compose-config compose-config-real quick-tunnel-up quick-tunnel-down quick-tunnel-config
 
 dev:
 	@echo "placeholder: no app code yet"
@@ -52,3 +52,19 @@ quick-tunnel-down:
 # Validation only: dummy values, no network, no containers.
 quick-tunnel-config:
 	@bash scripts/quick-tunnel-config.sh
+
+# LAN / hotspot mode (no domain, no tunnel): http://vimpac.local. See docs/pi-setup.md.
+lan-up:
+	@bash scripts/lan.sh up
+
+lan-down:
+	@bash scripts/lan.sh down
+
+# Validation only (dummy I2C_GID, no containers started).
+lan-config:
+	@I2C_GID=998 bash scripts/lan.sh config
+
+# ml-test: synthetic end-to-end check of the 4-class pipeline (collect CSV -> train -> ONNX -> API predictor).
+# Needs torch, xgboost, onnxmltools, scikit-learn, pandas, onnxruntime on the development machine (skips if missing).
+ml-test:
+	python -m pytest ml/tests -q

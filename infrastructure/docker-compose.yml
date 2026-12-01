@@ -22,6 +22,10 @@ services:
       # Exact public origin allowed to make state-changing requests (ADR 0004). Empty = every such request is
       # refused (fail closed). Normally empty; scripts/quick-tunnel.sh sets it to the random quick-tunnel URL.
       - VIMPAC_ALLOWED_ORIGINS=${VIMPAC_ALLOWED_ORIGINS:-}
+      # Live prediction models (read-only bind mount below). Missing/mismatched files = dashboard shows "no model".
+      - VIMPAC_MODELS_DIR=/app/models
+      # Probe the MPU-6050 for the device status. Off when there is no sensor (VIMPAC_NO_SENSOR=1 in the scripts).
+      - VIMPAC_REAL_SENSOR=${VIMPAC_REAL_SENSOR:-true}
     networks:
       - vimpac
     ports:
@@ -31,6 +35,8 @@ services:
       - "127.0.0.1:8000:8000"
     volumes:
       - vimpac_data:/data
+      # meta.json + xgboost.onnx + cnn1d.onnx (ml/models). Read-only: the API never writes models.
+      - ../ml/models:/app/models:ro
       # Directory (not "/") holding the socket of the host Wi-Fi service (infrastructure/host).
       - /run/vimpac:/run/vimpac
     devices:

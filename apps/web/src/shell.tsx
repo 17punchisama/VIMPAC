@@ -44,7 +44,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
           <a className="brand" href="#/">
             VIMPAC
           </a>
-          <a className="btn btn--ghost" href="#/" aria-current={route.name === 'home' ? 'page' : undefined}>
+          <a className="btn btn--ghost" href="#/devices" aria-current={route.name === 'devices' ? 'page' : undefined}>
             อุปกรณ์ทั้งหมด
           </a>
           {current && (

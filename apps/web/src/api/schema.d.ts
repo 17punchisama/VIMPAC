@@ -1250,7 +1250,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** STRETCH GOAL (stage 3). Scan Wi-Fi via host service. MVP returns 501. */
+        /** Scan Wi-Fi via the host service (super_admin). 403 for other users, 503 when the host service is down. */
         get: {
             parameters: {
                 query?: never;
@@ -1290,7 +1290,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** STRETCH GOAL (stage 3). Connect via host service (fixed command set, no free shell). Audited. MVP returns 501. */
+        /** Join a Wi-Fi network via the host service (super_admin, audited; fixed command set, no free shell). Empty/absent password = open network. 202 = accepted: the Pi acts about a second later and the caller connection may drop. */
         post: {
             parameters: {
                 query?: never;
@@ -1359,10 +1359,780 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/collect/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** State of the training-data recorder (one recording at a time per device) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CollectStatus"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/collect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a recording (audited). Step 1: the recorder calibrates the sensor (motor OFF, sensor still), state goes
+         *     calibrating -> waiting. Nothing is written until POST /collect/record. 409 collect_busy if a recording is
+         *     already running. 503 sensor_unavailable / 507 insufficient_storage.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CollectRequest"];
+                };
+            };
+            responses: {
+                /** @description Accepted; poll /collect/status */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CollectStatus"];
+                    };
+                };
+                409: components["responses"]["Error"];
+                503: components["responses"]["Error"];
+                507: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/collect/record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Step 2 (audited). Valid only in state `waiting`; the operator has turned the motor on. 409 otherwise. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CollectStatus"];
+                    };
+                };
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/collect/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop the running recording (audited). Nothing is saved for a cancelled recording. 409 if idle. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CollectStatus"];
+                    };
+                };
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/collect/recordings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Saved recordings (newest first, at most 200) and the number per label */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CollectOverview"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/collect/files/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download one CSV (audited). `name` is validated ([A-Za-z0-9._-], ends with .csv, no path). 404 if absent. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description CSV (timestamp,vx_mms,vy_mms,vz_mms,sample_id,label), attachment */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/csv": string;
+                    };
+                };
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/collect/archive.zip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download every CSV and its .meta.jsonl as one zip (audited) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Zip, attachment */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/zip": string;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/measure/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Machines of the Measure screen with their saved sessions (oldest first per machine, at most 200 each) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MeasureHistoryItem"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/measure/machines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create or update a machine by its code `id` (audited). 201 when new, 200 when updated. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MeasureMachine"];
+                };
+            };
+            responses: {
+                /** @description Updated */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                422: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/measure/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save a finished measurement (audited). 404 if the machine id is unknown. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MeasureSessionIn"];
+                };
+            };
+            responses: {
+                /** @description Saved */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: components["responses"]["Error"];
+                422: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/measure/live/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start live measuring (audited). Needs the sensor: 409 sensor_busy while a recording runs. A running live
+         *     session is restarted. The sensor is calibrated for about 3 s first (state calibrating). If the browser
+         *     stops polling /measure/live/frame for 30 s the session ends by itself.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        rpm?: number | null;
+                        supply_hz?: number | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/measure/live/frame": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Latest state and frame (poll about once a second). Also keeps the session alive. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LiveState"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/measure/live/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop live measuring and release the sensor. Always 204. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Stopped */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/network/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Everything the Network screen shows. `saved` is filled for super_admin only. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["NetworkOverview"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/network/wifi/saved/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Switch to a saved Wi-Fi profile (super_admin, audited). 202 = accepted; the Pi acts about a second later and
+         *     the caller's connection may drop. 422 if the profile is unknown.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        ssid: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/network/hotspot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start or stop the Pi's own hotspot (super_admin, audited). Same asynchronous behaviour as switching Wi-Fi. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        on: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        MeasureMachine: {
+            /** @description Operator's own code */
+            id: string;
+            name: string;
+            kw: number;
+            /** @enum {string} */
+            base: "rigid" | "flex";
+            rpm?: number | null;
+            supply_hz?: number | null;
+            /** @description mm/s; replaces the ISO zone limits */
+            custom_limit?: number | null;
+        };
+        MeasurePrediction: {
+            /** @description Normal, Unbalance, Foundation looseness or Others */
+            label: string;
+            confidence: number;
+            probs: {
+                [key: string]: number;
+            };
+        };
+        MeasureSessionIn: {
+            machine_id: string;
+            /** Format: date-time */
+            at: string;
+            duration_s: number;
+            /** @description mm/s */
+            rms: number;
+            cnn?: components["schemas"]["MeasurePrediction"] | null;
+            xgb?: components["schemas"]["MeasurePrediction"] | null;
+        };
+        MeasureHistoryItem: {
+            machine: components["schemas"]["MeasureMachine"];
+            sessions: {
+                machine_id?: string;
+                at?: string;
+                time_synced?: boolean;
+                duration_s?: number;
+                rms?: number;
+                cnn?: components["schemas"]["MeasurePrediction"] | null;
+                xgb?: components["schemas"]["MeasurePrediction"] | null;
+                by?: string;
+            }[];
+        };
+        LiveState: {
+            /** @enum {string} */
+            state: "idle" | "calibrating" | "running" | "error";
+            /** @description For state error: sensor_unavailable, calibration_failed or internal */
+            message?: string | null;
+            /** @description false: cnn and xgb are always null (no ONNX models on the device) */
+            model_loaded: boolean;
+            frame?: components["schemas"]["LiveMeasureFrame"] | null;
+        };
+        /**
+         * @description One second of live measurement, camelCase because it is passed straight to the Measure screen. Velocity in
+         *     mm/s (band 10-250 Hz, gravity removed, noise profile subtracted when one was recorded), peakAccel in m/s^2.
+         *     Waveform: last 3 s at 100 points/s. Spectrum: 0-200 Hz step 0.5 Hz, peak amplitude in mm/s.
+         */
+        LiveMeasureFrame: {
+            elapsedSec: number;
+            rms: {
+                x?: number;
+                y?: number;
+                z?: number;
+            };
+            /** @description Strongest axis RMS */
+            level: number;
+            min20: number;
+            mean20: number;
+            max20: number;
+            peakAccel: number;
+            readErrorPct: number;
+            clipping: boolean;
+            waveform: Record<string, never>;
+            spectrum: Record<string, never>;
+            peaks: Record<string, never>[];
+            cnn?: components["schemas"]["MeasurePrediction"] | null;
+            xgb?: components["schemas"]["MeasurePrediction"] | null;
+            /** Format: date-time */
+            at: string;
+        };
+        NetworkOverview: {
+            ssid?: string | null;
+            connected?: boolean;
+            /** @description percent */
+            signal?: number | null;
+            ip?: string | null;
+            hostname?: string | null;
+            remote_connected?: boolean;
+            hotspot?: {
+                ssid?: string | null;
+                on?: boolean;
+                ip?: string | null;
+            };
+            saved?: {
+                ssid?: string;
+                active?: boolean;
+                /** @description unix seconds */
+                last_used?: number | null;
+            }[];
+        };
+        CollectRequest: {
+            /** @description normal, unbalance, looseness, others, or noise (noise = machine OFF, saves the noise profile only, no CSV) */
+            label: string;
+            duration_s: number;
+            /** @description Optional. Sanitised server side; .csv added. Recordings with the same name are appended (one sample_id each). */
+            filename?: string;
+            /** @description Optional machine name stored in the .meta.jsonl */
+            machine?: string;
+        };
+        CollectStatus: {
+            /** @enum {string} */
+            state: "idle" | "calibrating" | "waiting" | "recording" | "saving" | "done" | "error";
+            label?: string | null;
+            filename?: string | null;
+            duration_s?: number | null;
+            /** @description Seconds recorded so far (state recording) */
+            elapsed_s?: number;
+            /** @description Machine-readable reason for state error: sensor_unavailable, calibration_failed, quality_rejected, internal. Never a path or traceback */
+            message?: string | null;
+            /** @description Set in state done */
+            result?: components["schemas"]["CollectRecording"] | null;
+        };
+        CollectRecording: {
+            filename: string;
+            label: string;
+            machine?: string | null;
+            duration_s: number;
+            rows: number;
+            /** @description Size of the CSV file at listing time */
+            size_bytes: number;
+            /** Format: date-time */
+            recorded_at: string;
+            /** @description false when the Pi clock was not synced (no RTC) */
+            clock_plausible: boolean;
+            rms_mms?: number[];
+        };
+        CollectOverview: {
+            recordings: components["schemas"]["CollectRecording"][];
+            /** @description Recordings per label (lower case) */
+            counts: {
+                [key: string]: number;
+            };
+        };
         Error: {
             code?: string;
             message?: string;
@@ -1381,6 +2151,11 @@ export interface components {
         User: {
             id?: number;
             username?: string;
+            /**
+             * @description super_admin: recording, Wi-Fi and hotspot control. Users made via POST /users are `user`; the owner sets roles with python -m app.manage
+             * @enum {string}
+             */
+            role?: "user" | "super_admin";
             /** Format: date-time */
             created_at?: string;
         };
