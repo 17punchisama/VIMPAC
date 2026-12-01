@@ -62,6 +62,11 @@ class Settings:
     default_sample_rate_hz: float = 500.0
     default_range_g: int = 4
     wifi_socket_path: str = "/run/vimpac/wifi.sock"
+    models_dir: str = ""  # folder with meta.json, xgboost.onnx, cnn1d.onnx (VIMPAC_MODELS_DIR); empty = no models
+    real_sensor: bool = (
+        False  # VIMPAC_REAL_SENSOR=1: probe the MPU-6050 for /device/status (set by the Pi compose file)
+    )
+    collect_dir: str = "/data/collect"  # training-data CSVs (VIMPAC_COLLECT_DIR); inside the writable /data volume
     web_dir: str = ""  # built dashboard (VIMPAC_WEB_DIR, /app/web in the image); empty/no index.html = static off
     time_synced: bool = False  # conservative: unsynced until a trusted source says otherwise
 
@@ -110,6 +115,9 @@ class Settings:
             audit_login_failed_max_rows=i("VIMPAC_AUDIT_LOGIN_FAILED_MAX_ROWS", d.audit_login_failed_max_rows),
             loginfail_max_keys=i("VIMPAC_LOGINFAIL_MAX_KEYS", d.loginfail_max_keys),
             wifi_socket_path=e.get("WIFI_SOCKET_PATH", d.wifi_socket_path),
+            collect_dir=e.get("VIMPAC_COLLECT_DIR", d.collect_dir),
+            models_dir=e.get("VIMPAC_MODELS_DIR", d.models_dir),
+            real_sensor=_bool(e.get("VIMPAC_REAL_SENSOR"), d.real_sensor),
             web_dir=e.get("VIMPAC_WEB_DIR", d.web_dir),
             time_synced=_bool(e.get("VIMPAC_TIME_SYNCED"), d.time_synced),
         )

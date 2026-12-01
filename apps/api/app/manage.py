@@ -1,6 +1,9 @@
 """Operator CLI, run on the Pi only (never exposed over HTTP). Same SQLite file as the API.
 
-    python -m app.manage create-user <username>      create a user (hidden password prompt)
+    python -m app.manage create-user <username> [--role user|super_admin]
+                                                     create a user (hidden password prompt); default role:
+                                                     super_admin for the first user, user afterwards
+    python -m app.manage set-role <username> <user|super_admin>
     python -m app.manage unlock <username>           clear login failure/backoff state of the user
     python -m app.manage revoke-sessions <username>  end all sessions of the user
     python -m app.manage set-password <username>     new password (hidden prompt); also revokes sessions
@@ -26,11 +29,13 @@ from app.repositories.db import Database
 _PW_PROBE_USER = "placeholder"  # only used to run the password through the same policy as user creation
 
 
-def create_user(db: Database, username: str, password: str) -> None:
+def create_user(db: Database, username: str, password: str, role: str = "super_admin") -> None:
     req = CreateUserRequest(username=username, password=password)  # same validation as the API
+    if role not in ("user", "super_admin"):
+        raise ValueError("role")
     with db.transaction() as conn:
-        users_repo.create_user(conn, req.username, hash_password(req.password))
-        audit.write(conn, None, "users.create", target=req.username, detail="via cli")
+        users_repo.create_user(conn, req.username, hash_password(req.password), role)
+        audit.write(conn, None, "users.create", target=req.username, detail=f"via cli; role={role}")
 
 
 class UnknownUser(Exception):
@@ -51,6 +56,17 @@ def unlock(db: Database, username: str) -> int:
         users_repo.reset_failure_columns(conn, user["id"])
         audit.write(conn, None, "auth.unlock", target=user["username"], detail="via cli")
     return cleared
+
+
+def set_role(db: Database, username: str, role: str) -> None:
+    with db.transaction() as conn:
+        user = _need_user(conn, username)
+        if user["role"] == "super_admin" and role != "super_admin":
+            admins = conn.execute("SELECT COUNT(*) FROM users WHERE role = 'super_admin'").fetchone()[0]
+            if admins <= 1:
+                raise ValueError("last super_admin")
+        conn.execute("UPDATE users SET role = ? WHERE id = ?", (role, user["id"]))
+        audit.write(conn, None, "users.set_role", target=user["username"], detail=f"via cli; role={role}")
 
 
 def revoke_sessions(db: Database, username: str) -> int:
@@ -79,13 +95,27 @@ def _prompt_password() -> str | None:
     return password
 
 
-_USAGE = "usage: python -m app.manage {create-user|unlock|revoke-sessions|set-password} <username>"
+_USAGE = (
+    "usage: python -m app.manage {create-user|unlock|revoke-sessions|set-password} <username> "
+    "| create-user <username> --role <role> | set-role <username> <role>"
+)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
-    if len(args) != 2 or args[0] not in {"create-user", "unlock", "revoke-sessions", "set-password"}:
+    role_arg: str | None = None
+    if len(args) == 4 and args[0] == "create-user" and args[2] == "--role":
+        role_arg, args = args[3], args[:2]
+    elif len(args) == 3 and args[0] == "set-role":
+        role_arg, args = args[2], args[:2]
+    if len(args) != 2 or args[0] not in {"create-user", "unlock", "revoke-sessions", "set-password", "set-role"}:
         print(_USAGE, file=sys.stderr)
+        return 2
+    if args[0] == "set-role" and role_arg is None:
+        print(_USAGE, file=sys.stderr)
+        return 2
+    if role_arg is not None and role_arg not in ("user", "super_admin"):
+        print("role must be user or super_admin", file=sys.stderr)
         return 2
     cmd, username = args
     try:
@@ -102,8 +132,14 @@ def main(argv: list[str] | None = None) -> int:
             password = _prompt_password()
             if password is None:
                 return 1
-            create_user(db, username, password)
-            print("user created")
+            with db.read() as conn:
+                role = role_arg or ("super_admin" if users_repo.count_users(conn) == 0 else "user")
+            create_user(db, username, password, role)
+            print(f"user created with role {role}")
+        elif cmd == "set-role":
+            assert role_arg is not None
+            set_role(db, username, role_arg)
+            print("role changed")
         elif cmd == "set-password":
             password = _prompt_password()
             if password is None:

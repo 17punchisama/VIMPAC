@@ -1,0 +1,94 @@
+"""Measure screens: machines/sessions history and the live measurement (contracts/openapi.yaml, tag measure)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from fastapi import APIRouter, Depends, Response
+
+from app.api.deps import AppContext, get_ctx, require_user
+from app.api.schemas_measure import LiveStartRequest, MeasureMachineIn, MeasureSessionIn
+from app.core.errors import ApiError
+from app.live.measurer import LiveBusy
+from app.repositories import audit
+from app.repositories import measure as measure_repo
+
+router = APIRouter(tags=["measure"], dependencies=[Depends(require_user)])
+
+
+def _synced(ctx: AppContext) -> bool:
+    return ctx.services.clock.time_synced()
+
+
+@router.get("/measure/history")
+def history(ctx: AppContext = Depends(get_ctx)) -> list[dict[str, Any]]:
+    with ctx.db.read() as conn:
+        return measure_repo.history(conn)
+
+
+@router.post("/measure/machines", status_code=200)
+def register_machine(
+    body: MeasureMachineIn,
+    response: Response,
+    user: dict[str, Any] = Depends(require_user),
+    ctx: AppContext = Depends(get_ctx),
+) -> dict[str, Any]:
+    with ctx.db.transaction() as conn:
+        created = measure_repo.upsert_machine(conn, body.model_dump())
+        audit.write(
+            conn,
+            user["id"],
+            "measure.machine_save",
+            target=body.id,
+            detail="new" if created else "update",
+            time_synced=_synced(ctx),
+        )
+    if created:
+        response.status_code = 201
+    return {"id": body.id, "created": created}
+
+
+@router.post("/measure/sessions", status_code=201)
+def save_session(
+    body: MeasureSessionIn, user: dict[str, Any] = Depends(require_user), ctx: AppContext = Depends(get_ctx)
+) -> dict[str, Any]:
+    try:
+        datetime.fromisoformat(body.at.replace("Z", "+00:00"))
+    except ValueError:
+        raise ApiError(422, "validation_error", "invalid request: at") from None
+    with ctx.db.transaction() as conn:
+        if not measure_repo.machine_exists(conn, body.machine_id):
+            raise ApiError(404, "not_found", "machine not found")
+        sid = measure_repo.add_session(conn, body.model_dump(), by=user["username"], time_synced=_synced(ctx))
+        audit.write(conn, user["id"], "measure.session_save", target=body.machine_id, time_synced=_synced(ctx))
+    return {"id": sid}
+
+
+# ---- live ----
+
+
+@router.post("/measure/live/start", status_code=202)
+def live_start(
+    body: LiveStartRequest, user: dict[str, Any] = Depends(require_user), ctx: AppContext = Depends(get_ctx)
+) -> dict[str, str]:
+    try:
+        ctx.services.live_measure.start({"rpm": body.rpm, "supply_hz": body.supply_hz})
+    except LiveBusy:
+        raise ApiError(409, "sensor_busy", "the sensor is used by a recording") from None
+    with ctx.db.transaction() as conn:
+        audit.write(conn, user["id"], "measure.live_start", time_synced=_synced(ctx))
+    return {"status": "starting"}
+
+
+@router.get("/measure/live/frame")
+def live_frame(ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
+    out = ctx.services.live_measure.frame()
+    out["model_loaded"] = ctx.services.live_measure.predictor is not None
+    return out
+
+
+@router.post("/measure/live/stop", status_code=204)
+def live_stop(ctx: AppContext = Depends(get_ctx)) -> Response:
+    ctx.services.live_measure.stop()
+    return Response(status_code=204)

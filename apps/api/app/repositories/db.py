@@ -10,7 +10,7 @@ from pathlib import Path
 # Copy of contracts/db-schema.sql (a test fails if the two drift apart). The contracts/ directory is not
 # part of the container image, so the schema is packaged with the app.
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 class Database:
@@ -33,6 +33,12 @@ class Database:
         try:
             conn.execute("PRAGMA journal_mode = WAL")
             conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+            # Databases created before roles existed: every earlier user could do everything, so keep them admins.
+            if "role" not in {r[1] for r in conn.execute("PRAGMA table_info(users)")}:
+                conn.execute(
+                    "ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'super_admin' "
+                    "CHECK (role IN ('user','super_admin'))"
+                )
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         finally:
             conn.close()

@@ -8,10 +8,10 @@ from datetime import timedelta
 from app.core.clock import now_iso, to_iso, utcnow
 
 
-def create_user(conn: sqlite3.Connection, username: str, password_hash: str) -> int:
+def create_user(conn: sqlite3.Connection, username: str, password_hash: str, role: str = "super_admin") -> int:
     cur = conn.execute(
-        "INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)",
-        (username, password_hash, now_iso()),
+        "INSERT INTO users (username, password_hash, role, created_at) VALUES (?, ?, ?, ?)",
+        (username, password_hash, role, now_iso()),
     )
     return int(cur.lastrowid)
 
@@ -25,7 +25,7 @@ def get_by_id(conn: sqlite3.Connection, user_id: int) -> sqlite3.Row | None:
 
 
 def list_users(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    return conn.execute("SELECT id, username, created_at FROM users ORDER BY id").fetchall()
+    return conn.execute("SELECT id, username, role, created_at FROM users ORDER BY id").fetchall()
 
 
 def count_users(conn: sqlite3.Connection) -> int:
@@ -69,7 +69,7 @@ def create_session(conn: sqlite3.Connection, id_hash: str, user_id: int, ttl_sec
 def get_session_user(conn: sqlite3.Connection, id_hash: str) -> sqlite3.Row | None:
     """Return the user row for a live (unexpired) session, else None."""
     return conn.execute(
-        "SELECT u.id, u.username, u.created_at FROM sessions s JOIN users u ON u.id = s.user_id "
+        "SELECT u.id, u.username, u.role, u.created_at FROM sessions s JOIN users u ON u.id = s.user_id "
         "WHERE s.id_hash = ? AND s.expires_at > ?",
         (id_hash, now_iso()),
     ).fetchone()

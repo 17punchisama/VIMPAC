@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT NOT NULL,              -- argon2/bcrypt; never plaintext
     failed_logins INTEGER NOT NULL DEFAULT 0,
     locked_until  TEXT,
+    role          TEXT NOT NULL DEFAULT 'super_admin' CHECK (role IN ('user','super_admin')),
     created_at    TEXT NOT NULL
 );
 
@@ -136,3 +137,28 @@ CREATE TABLE IF NOT EXISTS audit_log (
     detail     TEXT                               -- must never contain passwords or tokens
 );
 CREATE INDEX IF NOT EXISTS idx_audit_log_at ON audit_log(at);
+
+-- Measure screens (docs/design): machines the operator measures with the "Measure" page and their saved sessions.
+-- Separate from `machines` above (sensor-mounted machines of the anomaly detector); id is the operator's own code.
+CREATE TABLE IF NOT EXISTS measure_machines (
+    id           TEXT PRIMARY KEY,
+    name         TEXT NOT NULL,
+    kw           REAL NOT NULL,
+    base         TEXT NOT NULL CHECK (base IN ('rigid','flex')),
+    rpm          REAL,
+    supply_hz    REAL,
+    custom_limit REAL,
+    created_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS measure_sessions (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    machine_id      TEXT NOT NULL REFERENCES measure_machines(id) ON DELETE CASCADE,
+    at              TEXT NOT NULL,
+    time_synced     INTEGER NOT NULL DEFAULT 0,
+    duration_s      INTEGER NOT NULL,
+    rms             REAL NOT NULL,                -- mm/s, mean of the strongest axis over the session
+    prediction_json TEXT,                         -- {"cnn": {...}, "xgb": {...}} or NULL when no model was available
+    by_user         TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_measure_sessions_machine ON measure_sessions(machine_id, at);

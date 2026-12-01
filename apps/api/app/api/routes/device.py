@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
-from app.api.deps import AppContext, get_ctx, origin_allowed, require_user, ws_user
+from app.api.deps import AppContext, get_ctx, origin_allowed, require_admin, require_user, ws_user
 from app.api.schemas import (
     DeviceInfo,
     DeviceStatus,
@@ -19,6 +19,7 @@ from app.api.schemas import (
     SensorConfig,
     WifiConnectRequest,
 )
+from app.api.schemas_measure import HotspotRequest, WifiSavedConnectRequest
 from app.core.errors import ApiError
 from app.interfaces import WifiNotImplemented, WifiUnavailable
 from app.repositories import audit, data
@@ -136,7 +137,7 @@ def _not_implemented() -> ApiError:
 
 
 @router.get("/network/wifi/scan", tags=["network"])
-def wifi_scan(ctx: AppContext = Depends(get_ctx)) -> list[dict[str, Any]]:
+def wifi_scan(_: dict[str, Any] = Depends(require_admin), ctx: AppContext = Depends(get_ctx)) -> list[dict[str, Any]]:
     if ctx.services.wifi is None:
         raise _not_implemented()
     try:
@@ -149,7 +150,7 @@ def wifi_scan(ctx: AppContext = Depends(get_ctx)) -> list[dict[str, Any]]:
 
 @router.post("/network/wifi/connect", status_code=202, tags=["network"])
 def wifi_connect(
-    body: WifiConnectRequest, user: dict[str, Any] = Depends(require_user), ctx: AppContext = Depends(get_ctx)
+    body: WifiConnectRequest, user: dict[str, Any] = Depends(require_admin), ctx: AppContext = Depends(get_ctx)
 ) -> dict[str, str]:
     # The password is passed straight to the host client and never stored, logged or audited (SSID only).
     # The attempt is audited (and committed) BEFORE the call, the outcome after it.
@@ -177,6 +178,72 @@ def wifi_connect(
         raise _not_implemented()
     if outcome == "host_unavailable":
         raise ApiError(503, "host_unavailable", "host service unavailable")
+    return {"status": "accepted"}
+
+
+def _wifi_call(ctx: AppContext, fn: str, *args: Any) -> Any:
+    if ctx.services.wifi is None:
+        raise _not_implemented()
+    try:
+        return getattr(ctx.services.wifi, fn)(*args)
+    except WifiNotImplemented:
+        raise _not_implemented() from None
+    except WifiUnavailable:
+        raise ApiError(503, "host_unavailable", "host service unavailable") from None
+    except ValueError:
+        raise ApiError(422, "validation_error", "invalid request") from None
+
+
+@router.get("/network/overview", tags=["network"])
+def network_overview(
+    user: dict[str, Any] = Depends(require_user), ctx: AppContext = Depends(get_ctx)
+) -> dict[str, Any]:
+    """Everything the Network screen shows. Saved networks are listed for super_admin only."""
+    out: dict[str, Any] = {
+        "ssid": None,
+        "connected": False,
+        "signal": None,
+        "ip": None,
+        "hostname": None,
+        "remote_connected": ctx.services.remote.remote_connected(),
+        "hotspot": {"ssid": None, "on": False, "ip": None},
+        "saved": [],
+    }
+    wifi = ctx.services.wifi
+    if wifi is None:
+        return out
+    try:
+        st = wifi.status()
+        out["connected"], out["ssid"] = st.connected, st.ssid
+        info = wifi.info()
+        out.update(ip=info["ip"], hostname=info["hostname"], signal=info["signal"])
+        out["hotspot"] = {"ssid": info["hotspot_ssid"], "on": info["hotspot_on"], "ip": info["hotspot_ip"]}
+        if user.get("role") == "super_admin":
+            out["saved"] = wifi.saved()
+    except (WifiUnavailable, WifiNotImplemented):
+        pass  # host service down: report what we know, no internals
+    return out
+
+
+@router.post("/network/wifi/saved/connect", status_code=202, tags=["network"])
+def wifi_saved_connect(
+    body: WifiSavedConnectRequest, user: dict[str, Any] = Depends(require_admin), ctx: AppContext = Depends(get_ctx)
+) -> dict[str, str]:
+    synced = ctx.services.clock.time_synced()
+    with ctx.db.transaction() as conn:
+        audit.write(conn, user["id"], "network.wifi_switch", target=body.ssid, time_synced=synced)
+    _wifi_call(ctx, "activate", body.ssid)
+    return {"status": "accepted"}
+
+
+@router.post("/network/hotspot", status_code=202, tags=["network"])
+def hotspot(
+    body: HotspotRequest, user: dict[str, Any] = Depends(require_admin), ctx: AppContext = Depends(get_ctx)
+) -> dict[str, str]:
+    synced = ctx.services.clock.time_synced()
+    with ctx.db.transaction() as conn:
+        audit.write(conn, user["id"], "network.hotspot", target="on" if body.on else "off", time_synced=synced)
+    _wifi_call(ctx, "hotspot", body.on)
     return {"status": "accepted"}
 
 

@@ -340,10 +340,10 @@ def test_network_status_and_wifi_stubs(make_client):
     c.post(f"{API}/auth/login", json={"username": "alice", "password": PASSWORD})
     # Host service unreachable: reported as not connected, no internals.
     assert c.get(f"{API}/network/status").json() == {"wifi_connected": False, "ssid": None, "remote_connected": False}
-    assert c.get(f"{API}/network/wifi/scan").status_code == 501
+    assert c.get(f"{API}/network/wifi/scan").status_code == 503
     secret = "-".join(["wifi", "pass", "value"])  # assembled at runtime (make check-secrets)
     r = c.post(f"{API}/network/wifi/connect", json={"ssid": "factory-ap", "password": secret})
-    assert r.status_code == 501 and secret not in r.text
+    assert r.status_code == 503 and secret not in r.text
     c.app.state.ctx.services.wifi = Wifi()
     assert c.get(f"{API}/network/status").json()["ssid"] == "factory-ap"
 
