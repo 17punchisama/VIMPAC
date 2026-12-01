@@ -10,12 +10,17 @@ Pi หนึ่งตัวต่อเครื่องจักรหนึ�
 | API (`apps/api`) | รันได้: auth, rate limit, audit, endpoint ตามสัญญา, เสิร์ฟหน้าเว็บ ทดสอบด้วย mock เท่านั้น |
 | sensor + analysis (`apps/api/app/sensor`, `analysis`) | เขียนและทดสอบแล้วบน bus จำลอง **ยังไม่ได้ต่อเข้ากับ API** (API ใช้ตัวว่างใน `app/interfaces.py`) |
 | Dashboard (`apps/web`) | รันได้บน mock data; ต่อ backend จริงได้ผ่าน `npm run dev:real` |
+| เก็บข้อมูลฝึกโมเดลผ่านเว็บ (`/collect/*`, `app/collect`) | เขียนและทดสอบด้วย recorder จำลองแล้ว **ยังไม่ได้ทดสอบกับเซนเซอร์จริง** |
+| วัดสด + ผลทำนาย (`/measure/*`, `app/live`, `app/models`, `ml/models`) | เขียนและทดสอบด้วย bus/นาฬิกาจำลองและโมเดลจริงแล้ว **ยังไม่ได้ทดสอบบน Pi**; รองรับ 4 คลาสแล้ว (`docs/ml-training.md`) แต่โมเดลที่ติดมายังเป็น 2 คลาสจนกว่าจะเทรนด้วยข้อมูลจริง |
+| Wi-Fi / hotspot จากเว็บ (`/network/*`, `infrastructure/host`) | เขียนแล้ว **ยังไม่เคยรันบน Pi** |
+| บทบาทผู้ใช้ (`user`, `super_admin`) | ใช้งานได้ ทดสอบอัตโนมัติแล้ว |
 | ตัวตรวจความผิดปกติ / โมเดล (`ml/`) | ยังไม่เริ่ม |
 | ทดสอบบน Pi + MPU6050 จริง | ยังไม่เคย (ดู `docs/hardware-checklist.md`) |
 
 ข้อมูลทั้งหมดที่เห็นในหน้า dashboard ตอนนี้เป็นข้อมูลจำลอง ไม่ใช่ข้อมูลจากเซนเซอร์จริง
 
 ## เอกสาร
+- **ตั้งค่า Pi หลัง git clone (hotspot, `vimpac.local`, autorun): `docs/pi-setup.md`**
 - สถาปัตยกรรม: `docs/architecture/mvp.md` · หน้าจอ: `docs/design/wireframe.md`
 - ข้อตกลงการทำงาน: `CLAUDE.md` · การตัดสินใจ: `docs/decisions/`
 - สิ่งที่ต้องยืนยันบน Pi: `docs/hardware-checklist.md` · รายงานตรวจสอบ: `docs/reviews/`

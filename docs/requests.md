@@ -131,8 +131,8 @@ sensor-signal (`tests/fixtures`) ขอให้ยืนยันหรือ�
 2. **เครื่องจักรสำหรับวัด ISO**: field ต่อเครื่อง `code` (เช่น MTR-C), `kw`, `base` (`rigid`|`flex`), `rpm`, `supply_hz`, `custom_limit_mms` ตอนนี้ `Machine` มีแค่ `name`/`state`
 3. **ประวัติการวัด (session)**: `GET /machines/{id}/sessions` และ `POST` ฟิลด์ `started_at`, `duration_s`, `rms_mms` (แกนที่แรงสุด), `zone` (A–D คำนวณฝั่งเซิร์ฟเวอร์จากตารางเดียวกับ `analysis`), `prediction` (`label`, `confidence`, `probs`), `by` เวลาต้องมี flag `time_synced`
 4. **วัดสด**: ใช้ `/live` เดิมได้ แต่ frame ต้องมี `level` ต่อแกน, สถิติ 20 วิ (min/mean/max), `peak_accel`, `read_error_pct`, `clipping`, และผลทำนายของทั้ง 1D-CNN และ XGBoost แยกกัน (ดู `ml/` ข้อ 2)
-5. **เก็บข้อมูลฝึก**: `GET /collect/files`, `POST /collect` (`machine`, `duration_s`, `filename`, `label`) พร้อมสถานะความคืบหน้า, `GET /collect/files/{name}` และ zip ทั้งหมด ชื่อไฟล์ต้องถูกตรวจ (ไม่มี path, ไม่มี `..`) และห้ามให้ API รัน shell อิสระ
-6. **เครือข่าย**: ตอนนี้มีเฉพาะ `/network/status`, `/network/wifi/scan`, `/network/wifi/connect` ต้องเพิ่ม: รายการเครือข่ายที่บันทึกไว้, connect จากรายการที่บันทึก, สถานะ/เปิด/ปิด hotspot, IP ในวงแลน, hostname (รหัสผ่าน Wi-Fi ห้ามอยู่ใน response หรือ log)
+5. **เก็บข้อมูลฝึก** (ทำแล้ว 2026-12-01: `/collect/*`, `app/collect`, ADR 0009): `GET /collect/files`, `POST /collect` (`machine`, `duration_s`, `filename`, `label`) พร้อมสถานะความคืบหน้า, `GET /collect/files/{name}` และ zip ทั้งหมด ชื่อไฟล์ต้องถูกตรวจ (ไม่มี path, ไม่มี `..`) และห้ามให้ API รัน shell อิสระ
+6. **เครือข่าย** (ทำแล้ว 2026-12-01: `/network/overview`, `/network/wifi/saved/connect`, `/network/hotspot`, scan/connect ใช้งานจริง; คำขอเดิม): ตอนนี้มีเฉพาะ `/network/status`, `/network/wifi/scan`, `/network/wifi/connect` ต้องเพิ่ม: รายการเครือข่ายที่บันทึกไว้, connect จากรายการที่บันทึก, สถานะ/เปิด/ปิด hotspot, IP ในวงแลน, hostname (รหัสผ่าน Wi-Fi ห้ามอยู่ใน response หรือ log)
 7. **การ์ดอุปกรณ์** (sidebar): ชื่ออุปกรณ์, สถานะเซ็นเซอร์ + ที่อยู่ I2C ใช้ `/device` กับ `/device/status` ได้ถ้าเพิ่ม field
 
 ## frontend-web → ml-anomaly / sensor-signal
@@ -144,3 +144,11 @@ sensor-signal (`tests/fixtures`) ขอให้ยืนยันหรือ�
 1. ฟอนต์: ดีไซน์ต้นฉบับใช้ Google Fonts (Inter + Noto Sans Thai) แต่ระบบต้องทำงานได้โดยไม่มีอินเทอร์เน็ต หน้าเว็บจึงใช้ system font stack ต่อไป ตัวหนังสือจะต่างจากดีไซน์เล็กน้อย ถ้าต้องการฟอนต์ตรงดีไซน์ต้องอนุมัติ bundle ไฟล์ฟอนต์ (ดูข้อ 1 ด้านบน)
 2. เส้นทางเดิม (`#/devices`, `#/m/<id>/<tab>`: ภาพรวม/Live/Baseline/ประวัติ/ตั้งค่าแบบตรวจจับความผิดปกติ) ยังอยู่ เพราะดีไซน์ใหม่ไม่มีหน้าเทียบเท่า และใช้ API จริงตามสัญญาได้แล้ว ต้องการให้ลบหรือคงไว้
 3. ปุ่ม "ตั้งค่า" ในเมนูข้างยังไม่มีหน้า (ดีไซน์เป็นลิงก์ว่าง) แสดงเป็นเมนูที่กดไม่ได้ "เร็ว ๆ นี้" และปุ่มกระดิ่งแจ้งเตือนยังไม่ได้ทำ เพราะดีไซน์ไม่ได้กำหนดว่าแจ้งเตือนอะไร
+
+
+## 2026-12-01 — งานข้ามโฟลเดอร์และ dependency ที่ผู้ใช้สั่งให้ทำ (รายการพร้อมใช้ข้อ 1-6)
+- **Dependency ใหม่:** `onnxruntime>=1.18,<2` ใน `apps/api/requirements.txt` (รันโมเดลสด) ผู้ใช้สั่งให้ทำฟีเจอร์วัดสด+ทำนาย ถือเป็นการอนุมัติ ยังไม่ได้ยืนยันว่า wheel aarch64 ติดตั้งได้บน image (checklist)
+- **สัญญาเปลี่ยน:** `contracts/openapi.yaml` (`/collect/*`, `/measure/*`, `/network/overview`, `/network/hotspot`, `/network/wifi/saved/connect`, `User.role`), `contracts/db-schema.sql` (`users.role`, `measure_machines`, `measure_sessions`)
+- **ml-anomaly:** `app/models/` (fft_features.py, predictor.py) และ `ml/models/` เขียนโดย agent หลักเพื่อให้วัดสดทำงาน; `prototype/train_all.py` ยังแปลงทุกป้ายที่ไม่ใช่ normal เป็น abnormal ต้องแก้เป็นหลายคลาสเพื่อให้หน้าเว็บแยก Unbalance/Looseness ได้
+- **sensor-signal:** `app/collect/recorder.py` และ `app/live/measurer.py` อ่านเซนเซอร์แบบ polling เหมือน `prototype/collect_data.py` (ที่ใช้ได้บน Pi เดิม) ไม่ได้ใช้ `app/sensor/mpu6050.py` (FIFO) เพราะ FIFO ยังไม่ยืนยันบนฮาร์ดแวร์ ควรรวมสองทางเมื่อยืนยันแล้ว
+- **infra-devops:** `docker-compose.yml` เพิ่ม mount `ml/models` และ env `VIMPAC_MODELS_DIR`, `VIMPAC_REAL_SENSOR`; ไฟล์ใหม่ `docker-compose.lan.yml`, `scripts/lan.sh`, `infrastructure/host/setup-pi.sh`; `vimpac-wifi-handler.sh` เพิ่มคำสั่ง INFO/SAVED/UP/HOTSPOT และ unit ใส่ `KillMode=process`
