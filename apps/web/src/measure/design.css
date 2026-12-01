@@ -22,7 +22,7 @@
   --bad-ink: #a1261a;
   --warn-ink: #8a4300;
   --tap: 44px;
-  font-family: 'Inter', 'Leelawadee UI', 'Noto Sans Thai', 'Sarabun', Thonburi, Tahoma, system-ui, sans-serif;
+  font-family: 'Roboto', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
   background: var(--canvas);
   color: var(--navy);
   min-height: 100vh;
@@ -172,7 +172,7 @@
 .vz-pill--ok { background: #e3f4e8; color: var(--ok-ink); }
 .vz-pill--bad { background: #fce1de; color: var(--bad-ink); }
 .vz-pill--plain { background: #eef1f6; color: var(--ink-2); }
-.vz-mono { font-family: 'Inter', ui-monospace, 'SFMono-Regular', Consolas, monospace; font-size: 13px; }
+.vz-mono { font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace; font-size: 13px; }
 
 /* machine cards */
 .vz-machine { display: flex; flex-direction: column; gap: 12px; align-items: stretch; text-align: left; padding: 16px 18px; border-radius: 14px; background: #fff; cursor: pointer; color: var(--navy); border: 1px solid var(--line); margin: 1px; min-height: var(--tap); }

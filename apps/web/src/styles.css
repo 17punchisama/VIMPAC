@@ -18,7 +18,7 @@
   --danger-bg: #fde8e8;
   --info-bg: #e8eef7;
   --tap: 44px;
-  font-family: 'Leelawadee UI', 'Noto Sans Thai', 'Sarabun', Thonburi, Tahoma, system-ui, sans-serif;
+  font-family: 'Roboto', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
   font-size: 16px;
   line-height: 1.5;
   color: var(--text);
