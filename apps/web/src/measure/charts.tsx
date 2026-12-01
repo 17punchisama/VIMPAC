@@ -97,7 +97,7 @@ export function ZoneDonut({ counts, total }: { counts: Record<Zone, number>; tot
     return s;
   });
   return (
-    <svg viewBox="0 0 42 42" width="210" height="210" role="img" aria-label="สัดส่วนโซน ISO ล่าสุดของเครื่องที่ติดตาม">
+    <svg viewBox="0 0 42 42" width="210" height="210" role="img" aria-label="Share of machines in each latest ISO zone">
       {slices.map((s) => (
         <circle key={s.z} cx="21" cy="21" r="15.9155" fill="none" stroke={ZONES[s.z].color} strokeWidth="5" strokeDasharray={s.dash} strokeDashoffset={s.offset} transform="rotate(-90 21 21)" />
       ))}
@@ -105,7 +105,7 @@ export function ZoneDonut({ counts, total }: { counts: Record<Zone, number>; tot
         {total}
       </text>
       <text x="21" y="26.5" textAnchor="middle" fontSize="2.6" fill="#6B7487">
-        เครื่องจักร
+        Machines
       </text>
     </svg>
   );
@@ -152,14 +152,14 @@ export function WaveformChart({ frame, shown }: { frame: LiveFrame; shown: Recor
   const X = (tt: number) => L + ((W - L - 8) * (tt - t0)) / span;
   const Y = (v: number) => H / 2 - ((H / 2 - 10) * v) / peak;
   return (
-    <svg viewBox={`0 0 ${W} ${H + 20}`} width="100%" role="img" aria-label="กราฟความเร็วการสั่นตามเวลา 3 วินาทีล่าสุด">
+    <svg viewBox={`0 0 ${W} ${H + 20}`} width="100%" role="img" aria-label="Vibration velocity over the last 3 seconds">
       <line x1={L} x2={W - 8} y1={H / 2} y2={H / 2} stroke="#D9DEE7" />
       <g fontSize="11" fill="#6B7487">
         <text x={L - 6} y={14} textAnchor="end">{peak.toFixed(0)}</text>
         <text x={L - 6} y={H / 2 + 4} textAnchor="end">0</text>
         <text x={L - 6} y={H - 4} textAnchor="end">-{peak.toFixed(0)}</text>
-        <text x={L} y={H + 16}>-3 วิ</text>
-        <text x={W - 8} y={H + 16} textAnchor="end">ล่าสุด</text>
+        <text x={L} y={H + 16}>-3 s</text>
+        <text x={W - 8} y={H + 16} textAnchor="end">now</text>
       </g>
       {(['x', 'y', 'z'] as AxisKey[]).map(
         (k) =>
@@ -182,7 +182,7 @@ export function SpectrumChart({ frame, shown, peaks }: { frame: LiveFrame; shown
   const X = (f: number) => L + ((W - L - 8) * f) / maxHz;
   const Y = (v: number) => H - 6 - ((H - 20) * v) / top;
   return (
-    <svg viewBox={`0 0 ${W} ${H + 20}`} width="100%" role="img" aria-label="สเปกตรัมความถี่ของการสั่น">
+    <svg viewBox={`0 0 ${W} ${H + 20}`} width="100%" role="img" aria-label="Vibration frequency spectrum">
       <line x1={L} x2={W - 8} y1={H - 6} y2={H - 6} stroke="#D9DEE7" />
       <g fontSize="11" fill="#6B7487">
         {[0, 50, 100, 150, 200].map((f) => (

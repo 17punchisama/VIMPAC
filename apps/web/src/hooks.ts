@@ -62,5 +62,5 @@ export function useApi<T>(
 }
 
 export function errorMessage(e: unknown): string {
-  return e instanceof ApiError ? e.message : 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง';
+  return e instanceof ApiError ? e.message : 'Something went wrong. Please try again.';
 }

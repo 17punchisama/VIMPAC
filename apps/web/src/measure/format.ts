@@ -1,14 +1,14 @@
-const MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const TH_OFFSET_MS = 7 * 3600 * 1000;
 
-/** Times are shown in Thailand time (UTC+7) regardless of the browser's zone. */
+/** Times are shown in device-local time (UTC+7, Thailand) regardless of the browser's zone. */
 function th(iso: string): Date {
   return new Date(new Date(iso).getTime() + TH_OFFSET_MS);
 }
 
-export const thaiDate = (iso: string): string => {
+export const shortDate = (iso: string): string => {
   const d = th(iso);
-  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
 };
 
 export const clock = (iso: string): string => {

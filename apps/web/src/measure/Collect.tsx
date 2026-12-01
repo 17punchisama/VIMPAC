@@ -3,7 +3,7 @@ import { ApiError } from '../api/client';
 import { useApi } from '../hooks';
 import type { CollectProgress } from './api';
 import { useMeasure } from './context';
-import { clock, thaiDate, withCsv } from './format';
+import { clock, shortDate, withCsv } from './format';
 import { ErrorNote, PageHeader } from './Shell';
 import { COLLECT_LABELS, type CollectFile, type CollectHandle, type CollectLabel } from './types';
 
@@ -16,7 +16,7 @@ const LABEL_STYLE: Record<CollectLabel, { bg: string; ink: string; bar: string }
 const LOW_COUNT = 5;
 
 type Phase = 'idle' | 'preparing' | 'ready' | 'recording' | 'done';
-const STEPS = ['เตรียมเซ็นเซอร์', 'บันทึก', 'ตรวจไฟล์'];
+const STEPS = ['Prepare sensor', 'Record', 'Check file'];
 
 export function Collect() {
   const measure = useMeasure();
@@ -39,9 +39,9 @@ export function Collect() {
   if (profile.data && profile.data.role !== 'super_admin') {
     return (
       <>
-        <PageHeader title="เก็บข้อมูลฝึกโมเดล" subtitle="บันทึกสัญญาณ X/Y/Z เป็นไฟล์ CSV พร้อมป้ายสภาพเครื่อง สำหรับฝึก 1D-CNN และ XGBoost" />
+        <PageHeader title="Collect training data" subtitle="Record X/Y/Z signals to CSV files with a machine-condition label, for training 1D-CNN and XGBoost" />
         <p className="vz-note vz-note--bad" role="alert">
-          หน้านี้ใช้ได้เฉพาะ Super admin
+          This page is for Super admins only
         </p>
       </>
     );
@@ -101,18 +101,18 @@ export function Collect() {
   const total = over.data ? Object.values(over.data.counts).reduce((a, b) => a + b, 0) : 0;
   const maxCount = over.data ? Math.max(1, ...Object.values(over.data.counts)) : 1;
   const low = over.data ? COLLECT_LABELS.filter((l) => over.data!.counts[l] < LOW_COUNT) : [];
-  const lowText = low.length ? `${low.join(', ')} มีน้อย (< ${LOW_COUNT} ไฟล์) โมเดลอาจทายคลาสนี้ได้ไม่ดี` : null;
-  const hint = { idle: 'ตั้งค่าแล้วกดเริ่มเก็บ', preparing: 'กำลังเตรียมเซ็นเซอร์ · ปิดมอเตอร์และอย่าขยับเซ็นเซอร์ (ประมาณ 3 วินาที)', ready: noise ? 'เซ็นเซอร์พร้อม · ปิดมอเตอร์ไว้ แล้วกดเริ่มบันทึก' : 'เซ็นเซอร์พร้อม · เปิดมอเตอร์แล้วกดเริ่มบันทึก', recording: 'กำลังบันทึก อย่าขยับเซ็นเซอร์', done: 'เสร็จแล้ว ไฟล์พร้อมใช้ฝึกโมเดล' }[phase];
-  const actLabel = { idle: 'เริ่มเก็บ', preparing: 'กำลังเตรียม…', ready: 'เริ่มบันทึก', recording: 'กำลังบันทึก…', done: 'เก็บไฟล์ใหม่' }[phase];
+  const lowText = low.length ? `${low.join(', ')} ${low.length > 1 ? 'have' : 'has'} few files (< ${LOW_COUNT}). The models may predict ${low.length > 1 ? 'these classes' : 'this class'} poorly.` : null;
+  const hint = { idle: 'Set up, then press Start', preparing: 'Preparing the sensor · keep the motor off and the sensor still (about 3 s)', ready: noise ? 'Sensor ready · keep the motor off, then press Record' : 'Sensor ready · turn the motor on, then press Record', recording: 'Recording · do not move the sensor', done: 'Done · the file is ready for training' }[phase];
+  const actLabel = { idle: 'Start', preparing: 'Preparing…', ready: 'Record', recording: 'Recording…', done: 'Collect another file' }[phase];
 
   return (
     <>
-      <PageHeader title="เก็บข้อมูลฝึกโมเดล" subtitle="บันทึกสัญญาณ X/Y/Z เป็นไฟล์ CSV พร้อมป้ายสภาพเครื่อง สำหรับฝึก 1D-CNN และ XGBoost">
-        <span className="vz-tag vz-tag--gold">เฉพาะ Super admin</span>
+      <PageHeader title="Collect training data" subtitle="Record X/Y/Z signals to CSV files with a machine-condition label, for training 1D-CNN and XGBoost">
+        <span className="vz-tag vz-tag--gold">Super admin only</span>
       </PageHeader>
       {measure.mode === 'mock' && (
         <p className="vz-note vz-note--info" role="note">
-          โหมดสาธิต: ไม่ได้เขียนไฟล์จริง ตัวเลขเวลาและขนาดเป็นการจำลอง
+          Demo mode: no real files are written. Times and sizes are simulated.
         </p>
       )}
       {mach.error && <ErrorNote error={mach.error} retry={mach.reload} />}
@@ -120,12 +120,12 @@ export function Collect() {
 
       <section className="vz-split">
         <div className="vz-card vz-grow vz-form">
-          <h2>ตั้งค่าการเก็บ</h2>
+          <h2>Recording setup</h2>
           <div className="vz-fieldset vz-fieldset--row">
             <label>
-              เครื่องจักร
+              Machine
               <select value={mid} onChange={(e) => setMachineId(e.target.value)} disabled={phase !== 'idle'}>
-                {machines.length === 0 && <option value="">ไม่ระบุเครื่อง</option>}
+                {machines.length === 0 && <option value="">No machine</option>}
                 {machines.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name}
@@ -134,22 +134,22 @@ export function Collect() {
               </select>
             </label>
             <label>
-              ระยะเวลา (วินาที)
+              Duration (seconds)
               <input type="number" min="5" max="600" value={duration} onChange={(e) => setDuration(e.target.value)} disabled={phase !== 'idle'} placeholder="10" />
             </label>
             <label>
-              ชื่อไฟล์
+              File name
               <input value={filename} onChange={(e) => setFilename(e.target.value)} disabled={phase !== 'idle'} placeholder="vibration_data.csv" />
-              <small>เติม .csv ให้อัตโนมัติ → {withCsv(name)}</small>
+              <small>.csv is added automatically → {withCsv(name)}</small>
             </label>
           </div>
           <label className="vz-check">
             <input type="checkbox" checked={noise} onChange={(e) => setNoise(e.target.checked)} disabled={phase !== 'idle'} />
-            บันทึกสัญญาณรบกวนของเซ็นเซอร์ (ปิดมอเตอร์ อย่างน้อย 20 วินาที)
-            <small>ไม่สร้างไฟล์ CSV ระบบใช้ลดสัญญาณรบกวนในการเก็บข้อมูลและการวัดสดครั้งต่อไป ทำครั้งเดียวต่อเซ็นเซอร์ที่ติดตั้ง</small>
+            Record sensor noise (motor off, at least 20 seconds)
+            <small>No CSV is written. The noise profile is used to reduce noise in later recordings and live measurements. Do it once per installed sensor.</small>
           </label>
           <div className="vz-field">
-            <span id="vz-label">ป้ายสภาพเครื่อง</span>
+            <span id="vz-label">Machine condition label</span>
             <div className="vz-chips" role="group" aria-labelledby="vz-label">
               {COLLECT_LABELS.map((l) => (
                 <button type="button" key={l} className="vz-chip" aria-pressed={label === l} onClick={() => setLabel(l)} disabled={phase !== 'idle' || noise}>
@@ -157,18 +157,18 @@ export function Collect() {
                 </button>
               ))}
             </div>
-            <small className="vz-hint">ใช้ป้ายเดียวต่อสภาพเครื่อง เช่น ติดน้ำหนัก 100 g ที่ใบพัด = UNBALANCE</small>
+            <small className="vz-hint">One label per machine condition, e.g. a 100 g weight on the fan blade = UNBALANCE</small>
           </div>
 
           <div className="vz-run">
-            <ol className="vz-steps" aria-label="ขั้นตอน">
+            <ol className="vz-steps" aria-label="Steps">
               {STEPS.map((s, i) => {
                 const state = i < stepNow ? 'done' : i === stepNow ? 'now' : 'todo';
                 return (
                   <li key={s} className={`vz-step vz-step--${state}`} aria-current={state === 'now' ? 'step' : undefined}>
                     <span aria-hidden="true">{state === 'done' ? '✓' : i + 1}</span>
                     {s}
-                    <span className="vz-sr">{state === 'done' ? ' (เสร็จแล้ว)' : state === 'now' ? ' (กำลังทำ)' : ''}</span>
+                    <span className="vz-sr">{state === 'done' ? ' (done)' : state === 'now' ? ' (in progress)' : ''}</span>
                   </li>
                 );
               })}
@@ -179,33 +179,33 @@ export function Collect() {
               </button>
               {phase !== 'idle' && phase !== 'done' && (
                 <button type="button" className="vz-btn" onClick={reset}>
-                  หยุด
+                  Stop
                 </button>
               )}
               <span className="vz-hint" role="status">
-                {phase === 'idle' && !valid ? `ตั้งระยะเวลา ${minSecs}–600 วินาที` : hint}
+                {phase === 'idle' && !valid ? `Set a duration of ${minSecs}–600 seconds` : hint}
               </span>
             </div>
             {error && <ErrorNote error={error} />}
             {phase === 'recording' && progress && (
               <div className="vz-progress">
                 <div>
-                  <span>กำลังบันทึก</span>
+                  <span>Recording</span>
                   <span>
-                    {progress.doneSec} / {progress.totalSec} วิ · {progress.mb.toFixed(1)} MB
+                    {progress.doneSec} / {progress.totalSec} s · {progress.mb.toFixed(1)} MB
                   </span>
                 </div>
-                <progress max={progress.totalSec} value={progress.doneSec} aria-label="ความคืบหน้าการบันทึก" />
+                <progress max={progress.totalSec} value={progress.doneSec} aria-label="Recording progress" />
               </div>
             )}
             {phase === 'done' && !done && (
               <p className="vz-note vz-note--info" role="status">
-                บันทึกโปรไฟล์สัญญาณรบกวนแล้ว ใช้อัตโนมัติกับการเก็บข้อมูลและการวัดสดครั้งต่อไป
+                Noise profile saved. It is applied automatically to later recordings and live measurements.
               </p>
             )}
             {phase === 'done' && done && (
               <p className="vz-note vz-note--info" role="status">
-                ตรวจไฟล์แล้ว: <b>{done.filename}</b> · {done.sizeMb} MB · {done.rows.toLocaleString('th-TH')} แถวข้อมูล
+                File checked: <b>{done.filename}</b> · {done.sizeMb} MB · {done.rows.toLocaleString('en-US')} rows
               </p>
             )}
           </div>
@@ -213,8 +213,8 @@ export function Collect() {
 
         <div className="vz-col">
           <div className="vz-card">
-            <h2>ข้อมูลฝึกที่มีตอนนี้</h2>
-            <p className="vz-hint">จำนวนไฟล์ตามป้าย · {total} ไฟล์</p>
+            <h2>Training data on hand</h2>
+            <p className="vz-hint">Files per label · {total} files</p>
             {over.data && (
               <ul className="vz-counts">
                 {COLLECT_LABELS.map((l) => (
@@ -231,11 +231,11 @@ export function Collect() {
             {lowText && <p className="vz-note vz-note--warn">{lowText}</p>}
           </div>
           <div className="vz-card">
-            <h2>ขั้นตอน</h2>
+            <h2>How it works</h2>
             <ol className="vz-help">
-              <li>กด “เริ่มเก็บ” ระบบเตรียมเซ็นเซอร์</li>
-              <li>เปิดมอเตอร์ให้ทำงานคงที่ แล้วกด “เริ่มบันทึก”</li>
-              <li>รอครบเวลา ระบบตรวจว่าไฟล์เขียนครบและอ่านได้</li>
+              <li>Press “Start”. The system prepares the sensor.</li>
+              <li>Run the motor steadily, then press “Record”.</li>
+              <li>Wait for the duration to finish. The system checks the file is complete and readable.</li>
             </ol>
           </div>
         </div>
@@ -243,14 +243,14 @@ export function Collect() {
 
       <section className="vz-card vz-table-card" aria-labelledby="vz-files">
         <div className="vz-card__head">
-          <h2 id="vz-files">ไฟล์ที่เก็บล่าสุด</h2>
+          <h2 id="vz-files">Recent files</h2>
           {measure.collectArchiveUrl ? (
             <a className="vz-btn" href={measure.collectArchiveUrl} download>
-              ดาวน์โหลดทั้งหมด (.zip)
+              Download all (.zip)
             </a>
           ) : (
-            <button type="button" className="vz-btn" disabled title="โหมดสาธิตไม่มีไฟล์จริง">
-              ดาวน์โหลดทั้งหมด (.zip)
+            <button type="button" className="vz-btn" disabled title="Demo mode has no real files">
+              Download all (.zip)
             </button>
           )}
         </div>
@@ -258,13 +258,13 @@ export function Collect() {
           <table className="vz-table">
             <thead>
               <tr>
-                <th scope="col">ไฟล์</th>
-                <th scope="col">ป้าย</th>
-                <th scope="col">เครื่อง</th>
-                <th scope="col">ระยะเวลา</th>
-                <th scope="col">แถว</th>
-                <th scope="col">ขนาด</th>
-                <th scope="col">เวลา</th>
+                <th scope="col">File</th>
+                <th scope="col">Label</th>
+                <th scope="col">Machine</th>
+                <th scope="col">Duration</th>
+                <th scope="col">Rows</th>
+                <th scope="col">Size</th>
+                <th scope="col">Time</th>
               </tr>
             </thead>
             <tbody>
@@ -277,17 +277,17 @@ export function Collect() {
                     </span>
                   </td>
                   <td>{f.machineName}</td>
-                  <td>{f.durationSec} วิ</td>
-                  <td>{f.rows.toLocaleString('th-TH')}</td>
+                  <td>{f.durationSec} s</td>
+                  <td>{f.rows.toLocaleString('en-US')}</td>
                   <td>{f.sizeMb} MB</td>
                   <td>
-                    {thaiDate(f.at)} {clock(f.at)}
+                    {shortDate(f.at)} {clock(f.at)}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {over.data && over.data.files.length === 0 && <p className="vz-empty">ยังไม่มีไฟล์ที่เก็บ</p>}
+          {over.data && over.data.files.length === 0 && <p className="vz-empty">No files recorded yet</p>}
         </div>
       </section>
     </>

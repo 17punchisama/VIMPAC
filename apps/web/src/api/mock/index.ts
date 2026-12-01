@@ -67,10 +67,10 @@ export function createMockApi(opts: MockOptions = {}): MockHandle {
     { id: 2, username: 'operator', role: 'user', created_at: new Date(now() - 10 * 86_400_000).toISOString() },
   ];
   const baseMachines: { id: number; name: string; lastSeen: number | null }[] = [
-    { id: 1, name: 'เครื่อง A (ปั๊มน้ำ)', lastSeen: null },
-    { id: 2, name: 'เครื่อง B (พัดลมระบายอากาศ)', lastSeen: now() - 26 * 3_600_000 },
-    { id: 3, name: 'เครื่อง C (คอมเพรสเซอร์)', lastSeen: now() - 3 * 86_400_000 },
-    { id: 4, name: 'เครื่อง D (สายพานลำเลียง)', lastSeen: null },
+    { id: 1, name: 'Machine A (water pump)', lastSeen: null },
+    { id: 2, name: 'Machine B (ventilation fan)', lastSeen: now() - 26 * 3_600_000 },
+    { id: 3, name: 'Machine C (compressor)', lastSeen: now() - 3 * 86_400_000 },
+    { id: 4, name: 'Machine D (conveyor)', lastSeen: null },
   ];
   const baselines = new Map<number, BaselineStatus>([
     [1, { state: 'ready', windows_collected: 120, window_count: 120, created_at: new Date(now() - 5 * 86_400_000).toISOString() }],
@@ -93,12 +93,12 @@ export function createMockApi(opts: MockOptions = {}): MockHandle {
   };
   const guard = async () => {
     await wait();
-    if (scenario === 'offline') throw new ApiError('network', 0, 'ติดต่ออุปกรณ์ไม่ได้');
-    if (!loggedIn) throw httpError(401, 'ยังไม่ได้เข้าสู่ระบบ', 'unauthorized');
+    if (scenario === 'offline') throw new ApiError('network', 0, 'Cannot reach the device');
+    if (!loggedIn) throw httpError(401, 'Not signed in', 'unauthorized');
   };
   const machine = (id: number): Machine => {
     const m = baseMachines.find((x) => x.id === id);
-    if (!m) throw httpError(404, 'ไม่พบเครื่องจักร', 'not_found');
+    if (!m) throw httpError(404, 'Machine not found', 'not_found');
     const active = id === activeId;
     return {
       id,
@@ -147,16 +147,16 @@ export function createMockApi(opts: MockOptions = {}): MockHandle {
   const api: ApiClient = {
     async login(username, password) {
       await wait();
-      if (scenario === 'offline') throw new ApiError('network', 0, 'ติดต่ออุปกรณ์ไม่ได้');
+      if (scenario === 'offline') throw new ApiError('network', 0, 'Cannot reach the device');
       // Per-IP rate limit is the only login case that answers 429 (with Retry-After).
       if (rateLimitRetryAfter !== null) {
         throw new ApiError('http', 429, 'rate limited', 'rate_limited', rateLimitRetryAfter);
       }
       // Lockout/backoff after repeated failures answers the same 401 as a wrong password (never 429).
-      if (loginFailures >= MAX_LOGIN_FAILURES) throw httpError(401, 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง', 'invalid_credentials');
+      if (loginFailures >= MAX_LOGIN_FAILURES) throw httpError(401, 'Wrong username or password', 'invalid_credentials');
       if (username !== DEMO_USER || password !== DEMO_PASSWORD) {
         loginFailures++;
-        throw httpError(401, 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง', 'invalid_credentials');
+        throw httpError(401, 'Wrong username or password', 'invalid_credentials');
       }
       loginFailures = 0;
       loggedIn = true;
@@ -181,7 +181,7 @@ export function createMockApi(opts: MockOptions = {}): MockHandle {
     },
     async deleteUser(id) {
       await guard();
-      if (users.length <= 1) throw httpError(409, 'ลบผู้ใช้คนสุดท้ายไม่ได้', 'last_user');
+      if (users.length <= 1) throw httpError(409, 'Cannot delete the last user', 'last_user');
       const i = users.findIndex((u) => u.id === id);
       if (i >= 0) users.splice(i, 1);
     },
@@ -204,7 +204,7 @@ export function createMockApi(opts: MockOptions = {}): MockHandle {
     async activateMachine(id) {
       await guard();
       machine(id);
-      if (collecting()) throw httpError(409, 'กำลังเก็บ baseline อยู่ เปลี่ยนเครื่องที่ติดเซ็นเซอร์ไม่ได้', 'baseline_collecting');
+      if (collecting()) throw httpError(409, 'Baseline collection in progress', 'baseline_collecting');
       const prev = activeId;
       if (prev !== null && prev !== id) {
         const pm = baseMachines.find((m) => m.id === prev);
@@ -253,12 +253,12 @@ export function createMockApi(opts: MockOptions = {}): MockHandle {
     },
     async putSensorConfig(cfg) {
       await guard();
-      if (collecting()) throw httpError(409, 'กำลังเก็บ baseline อยู่ แก้ค่า Sensor ไม่ได้', 'baseline_collecting');
+      if (collecting()) throw httpError(409, 'Baseline collection in progress', 'baseline_collecting');
       sensor = { ...cfg };
     },
     async latestSignal() {
       await guard();
-      if (activeId === null) throw httpError(404, 'ยังไม่มีเครื่องที่ติดเซ็นเซอร์', 'no_active_machine');
+      if (activeId === null) throw httpError(404, 'No machine has the sensor attached', 'no_active_machine');
       return latest();
     },
     async anomalyScores(id) {
@@ -278,13 +278,13 @@ export function createMockApi(opts: MockOptions = {}): MockHandle {
     async markFalseAlarm(id, eventId) {
       await guard();
       const e = events.find((x) => x.id === eventId && x.machine_id === id);
-      if (!e) throw httpError(404, 'ไม่พบเหตุการณ์', 'not_found');
+      if (!e) throw httpError(404, 'Event not found', 'not_found');
       e.false_alarm = true;
     },
     async downloadRaw(id, eventId) {
       await guard();
       const e = events.find((x) => x.id === eventId && x.machine_id === id);
-      if (!e || !e.has_raw) throw httpError(404, 'ไม่มีข้อมูล raw ของเหตุการณ์นี้', 'not_found');
+      if (!e || !e.has_raw) throw httpError(404, 'No raw data for this event', 'not_found');
       const sig = synthSignal('anomaly', sensor.sample_rate_hz ?? 500, eventId);
       const rows = sig.waveform.x.slice(0, 32).map((x, i) => `${i},${x},${sig.waveform.y[i]},${sig.waveform.z[i]}`);
       return { csv: ['seq,x,y,z', ...rows].join('\n') + '\n', filename: `event-${eventId}-raw.csv`, timeSynced: e.time_synced };
@@ -302,8 +302,8 @@ export function createMockApi(opts: MockOptions = {}): MockHandle {
     async baselineStart(id) {
       await guard();
       machine(id);
-      if (id !== activeId) throw httpError(409, 'ต้องติดเซ็นเซอร์ที่เครื่องนี้ก่อน', 'not_active');
-      if (collecting()) throw httpError(409, 'กำลังเก็บ baseline อยู่แล้ว', 'baseline_collecting');
+      if (id !== activeId) throw httpError(409, 'Attach the sensor to this machine first', 'not_active');
+      if (collecting()) throw httpError(409, 'Baseline collection already running', 'baseline_collecting');
       baselines.set(id, { state: 'collecting', windows_collected: 0, window_count: null, created_at: null });
     },
     async baselineStop(id, cancel) {

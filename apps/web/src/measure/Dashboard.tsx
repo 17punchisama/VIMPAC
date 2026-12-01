@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useApi } from '../hooks';
 import { Sparkline, TrendChart, ZoneDonut, ZonePill } from './charts';
-import { clock, download, mmss, thaiDate, toCsv } from './format';
+import { clock, download, mmss, shortDate, toCsv } from './format';
 import { BASE_LABEL, deltaTone, formatDelta, isoLimits, ZONES, ZONE_ORDER, zoneOf, type Zone } from './iso';
 import { useMeasure } from './context';
 import { ErrorNote, PageHeader } from './Shell';
@@ -24,23 +24,23 @@ function lastZone(h: MachineHistory): Zone | null {
 export function insightFor(h: MachineHistory): { text: string; tone: 'ok' | 'warn' | 'bad' } {
   const lim = limitsOf(h);
   const s = h.sessions;
-  if (s.length === 0) return { text: 'ยังไม่มีการวัดของเครื่องนี้', tone: 'ok' };
+  if (s.length === 0) return { text: 'No measurements for this machine yet', tone: 'ok' };
   const z = zoneOf(s[s.length - 1].rms, lim);
   const label = s[s.length - 1].cnn?.label;
-  const fault = label ? ` ผลทำนายเป็น ${label}` : '';
+  const fault = label ? ` The model predicts ${label}.` : '';
   const rise = s.length >= 5 ? s[s.length - 1].rms - s[s.length - 5].rms : 0;
   if (z === 'D') {
     const since = s.find((x) => x.rms >= lim[2]);
     return {
-      text: `อยู่โซน D ตั้งแต่ ${since ? thaiDate(since.at) : '—'} และเพิ่มขึ้น ${rise.toFixed(1)} mm/s ใน 4 ครั้งล่าสุด${fault} ควรหยุดตรวจสอบโดยเร็ว`,
+      text: `In zone D since ${since ? shortDate(since.at) : '—'}, up ${rise.toFixed(1)} mm/s over the last 4 measurements.${fault} Stop and inspect as soon as possible.`,
       tone: 'bad',
     };
   }
   if (z === 'C') {
     const since = s.find((x) => x.rms >= lim[1]);
-    return { text: `เข้าโซน C ตั้งแต่ ${since ? thaiDate(since.at) : '—'}${fault} ควรวางแผนตรวจซ่อม`, tone: 'warn' };
+    return { text: `In zone C since ${since ? shortDate(since.at) : '—'}.${fault} Plan an inspection.`, tone: 'warn' };
   }
-  return { text: `ค่าคงที่อยู่ในโซน ${z} ตลอดช่วงที่แสดง ไม่พบแนวโน้มผิดปกติ`, tone: 'ok' };
+  return { text: `Steady in zone ${z} across the period shown. No abnormal trend.`, tone: 'ok' };
 }
 
 export function Dashboard({ focusHistory = false }: { focusHistory?: boolean }) {
@@ -58,12 +58,12 @@ export function Dashboard({ focusHistory = false }: { focusHistory?: boolean }) 
   if (hist.error && !data) {
     return (
       <>
-        <PageHeader title="แดชบอร์ด" subtitle="ประวัติการวัดและแนวโน้มการสั่นของเครื่องจักรที่ติดตาม" />
+        <PageHeader title="Dashboard" subtitle="Measurement history and vibration trends of the machines you track" />
         <ErrorNote error={hist.error} retry={hist.reload} />
       </>
     );
   }
-  if (!data) return <p role="status">กำลังโหลด…</p>;
+  if (!data) return <p role="status">Loading…</p>;
 
   const zoneCounts: Record<Zone, number> = { A: 0, B: 0, C: 0, D: 0 };
   data.forEach((h) => {
@@ -77,27 +77,27 @@ export function Dashboard({ focusHistory = false }: { focusHistory?: boolean }) 
   const worse = data.filter((h) => h.sessions.length >= 5 && h.sessions[h.sessions.length - 1].rms - h.sessions[h.sessions.length - 5].rms >= 0.5).length;
 
   const kpis = [
-    { label: 'เครื่องจักรที่ติดตาม', value: data.length, note: 'มีประวัติการวัด', tone: 'muted' },
-    { label: 'การวัดใน 30 วันล่าสุด', value: monthCount, note: newest ? `วัดล่าสุด ${thaiDate(new Date(newest).toISOString())}` : 'ยังไม่เคยวัด', tone: 'info' },
-    { label: 'ล่าสุดอยู่โซน C หรือ D', value: zoneCounts.C + zoneCounts.D, note: `${zoneCounts.D} เครื่องโซน D`, tone: 'bad' },
-    { label: 'แนวโน้มแย่ลง', value: worse, note: 'เพิ่ม ≥ 0.5 mm/s ใน 4 ครั้ง', tone: 'warn' },
+    { label: 'Machines tracked', value: data.length, note: 'with measurement history', tone: 'muted' },
+    { label: 'Measurements, last 30 days', value: monthCount, note: newest ? `Latest ${shortDate(new Date(newest).toISOString())}` : 'Never measured', tone: 'info' },
+    { label: 'Latest in zone C or D', value: zoneCounts.C + zoneCounts.D, note: `${zoneCounts.D} in zone D`, tone: 'bad' },
+    { label: 'Getting worse', value: worse, note: 'up ≥ 0.5 mm/s over 4 measurements', tone: 'warn' },
   ];
 
   return (
     <>
-      <PageHeader title="แดชบอร์ด" subtitle="ประวัติการวัดและแนวโน้มการสั่นของเครื่องจักรที่ติดตาม">
+      <PageHeader title="Dashboard" subtitle="Measurement history and vibration trends of the machines you track">
         <a className="vz-btn vz-btn--primary" href="#/measure">
-          เริ่มวัดใหม่
+          New measurement
         </a>
       </PageHeader>
 
       {measure.mode === 'mock' && (
         <p className="vz-note vz-note--info" role="note">
-          ข้อมูลในหน้านี้เป็นข้อมูลจำลองสำหรับดูหน้าตา ไม่ได้มาจากเซนเซอร์
+          The data on this page is simulated to show the layout. It does not come from the sensor.
         </p>
       )}
 
-      <section className="vz-grid vz-grid--kpi" aria-label="สรุป">
+      <section className="vz-grid vz-grid--kpi" aria-label="Summary">
         {kpis.map((k) => (
           <div className="vz-card vz-kpi" key={k.label}>
             <span>{k.label}</span>
@@ -110,9 +110,9 @@ export function Dashboard({ focusHistory = false }: { focusHistory?: boolean }) 
       </section>
 
       {data.length === 0 ? (
-        <p className="vz-empty">ยังไม่มีเครื่องจักรที่เคยวัด กด “เริ่มวัดใหม่” เพื่อเริ่มต้น</p>
+        <p className="vz-empty">No machine has been measured yet. Press “New measurement” to start.</p>
       ) : (
-        <section className="vz-grid vz-grid--cards" aria-label="เครื่องจักร">
+        <section className="vz-grid vz-grid--cards" aria-label="Machines">
           {data.map((h) => {
             const s = h.sessions;
             const lastS = last(s);
@@ -134,12 +134,12 @@ export function Dashboard({ focusHistory = false }: { focusHistory?: boolean }) 
                 <span className="vz-machine__mid">
                   <span>
                     <b>{lastS ? lastS.rms.toFixed(1) : '—'}</b> <small>mm/s</small>
-                    {prev !== null && <em className={`vz-delta vz-delta--${deltaTone(d)}`}>{formatDelta(d)} จากครั้งก่อน</em>}
+                    {prev !== null && <em className={`vz-delta vz-delta--${deltaTone(d)}`}>{formatDelta(d)} vs previous</em>}
                   </span>
                   {s.length > 1 && z && <Sparkline values={s.slice(-TREND_WEEKS).map((x) => x.rms)} color={ZONES[z].color} />}
                 </span>
                 <small className="vz-machine__foot">
-                  {lastS ? `วัดล่าสุด ${thaiDate(lastS.at)} · ${s.length} ครั้ง${lastS.cnn ? ` · ${lastS.cnn.label}` : ''}` : 'ยังไม่มีการวัด'}
+                  {lastS ? `Last measured ${shortDate(lastS.at)} · ${s.length} measurements${lastS.cnn ? ` · ${lastS.cnn.label}` : ''}` : 'Not measured yet'}
                 </small>
               </button>
             );
@@ -152,37 +152,37 @@ export function Dashboard({ focusHistory = false }: { focusHistory?: boolean }) 
           <div className="vz-card vz-grow">
             <div className="vz-card__head">
               <div>
-                <h2>แนวโน้มการสั่น · {current.machine.name}</h2>
-                <p>mm/s RMS ของแต่ละครั้งที่วัด เทียบโซน ISO ของเครื่องกลุ่มนี้ · กดการ์ดด้านบนเพื่อเปลี่ยนเครื่อง</p>
+                <h2>Vibration trend · {current.machine.name}</h2>
+                <p>mm/s RMS of each measurement against the ISO zones for this machine class · select a card above to switch machine</p>
               </div>
-              <span className="vz-tag">{Math.min(TREND_WEEKS, current.sessions.length)} ครั้งล่าสุด</span>
+              <span className="vz-tag">Last {Math.min(TREND_WEEKS, current.sessions.length)}</span>
             </div>
             {current.sessions.length > 0 ? (
               <>
                 <TrendChart
                   values={current.sessions.slice(-TREND_WEEKS).map((s) => s.rms)}
-                  labels={current.sessions.slice(-TREND_WEEKS).map((s) => thaiDate(s.at))}
+                  labels={current.sessions.slice(-TREND_WEEKS).map((s) => shortDate(s.at))}
                   limits={limitsOf(current)}
-                  label={`แนวโน้มค่าการสั่น mm/s RMS ของ ${current.machine.name} เทียบกับโซน ISO A ถึง D`}
+                  label={`Vibration trend in mm/s RMS of ${current.machine.name} against ISO zones A to D`}
                 />
                 {(() => {
                   const i = insightFor(current);
                   return (
                     <p className={`vz-insight vz-insight--${i.tone}`}>
-                      <strong>{i.tone === 'ok' ? 'ปกติ' : i.tone === 'warn' ? 'ควรระวัง' : 'อันตราย'}</strong> {i.text}
+                      <strong>{i.tone === 'ok' ? 'Normal' : i.tone === 'warn' ? 'Caution' : 'Danger'}</strong> {i.text}
                     </p>
                   );
                 })()}
               </>
             ) : (
-              <p className="vz-empty">ยังไม่มีการวัดของเครื่องนี้</p>
+              <p className="vz-empty">No measurements for this machine yet</p>
             )}
           </div>
 
           <div className="vz-card vz-side-card">
             <div>
-              <h2>โซนล่าสุดของแต่ละเครื่อง</h2>
-              <p>จากการวัดครั้งล่าสุด</p>
+              <h2>Latest zone per machine</h2>
+              <p>From the most recent measurement</p>
             </div>
             <div className="vz-donut">
               <ZoneDonut counts={zoneCounts} total={measured.length} />
@@ -216,7 +216,7 @@ function HistoryTable({ h }: { h: MachineHistory }) {
       toCsv(
         ['date', 'time', 'duration_s', 'zone', 'rms_mms', 'delta_mms', 'prediction', 'confidence_pct', 'by'],
         h.sessions.map((s, i, a) => [
-          thaiDate(s.at),
+          shortDate(s.at),
           clock(s.at),
           s.durationSec,
           zoneOf(s.rms, lim),
@@ -233,24 +233,24 @@ function HistoryTable({ h }: { h: MachineHistory }) {
     <section className="vz-card vz-table-card" id="vz-history" aria-labelledby="vz-history-title">
       <div className="vz-card__head">
         <div>
-          <h2 id="vz-history-title">ประวัติการวัด · {h.machine.name}</h2>
-          <p>{h.sessions.length} ครั้ง · ล่าสุดอยู่บนสุด</p>
+          <h2 id="vz-history-title">Measurement history · {h.machine.name}</h2>
+          <p>{h.sessions.length} measurements · newest first</p>
         </div>
         <button type="button" className="vz-btn" onClick={exportCsv} disabled={h.sessions.length === 0}>
-          ส่งออก CSV
+          Export CSV
         </button>
       </div>
       <div className="vz-scroll">
         <table className="vz-table">
           <thead>
             <tr>
-              <th scope="col">วันที่วัด</th>
-              <th scope="col">ระยะเวลา</th>
-              <th scope="col">โซน ISO</th>
+              <th scope="col">Date</th>
+              <th scope="col">Duration</th>
+              <th scope="col">ISO zone</th>
               <th scope="col">mm/s RMS</th>
-              <th scope="col">เทียบครั้งก่อน</th>
-              <th scope="col">ผลทำนาย (1D-CNN)</th>
-              <th scope="col">ผู้วัด</th>
+              <th scope="col">vs previous</th>
+              <th scope="col">Prediction (1D-CNN)</th>
+              <th scope="col">By</th>
             </tr>
           </thead>
           <tbody>
@@ -259,7 +259,7 @@ function HistoryTable({ h }: { h: MachineHistory }) {
               return (
                 <tr key={`${s.at}-${i}`}>
                   <td>
-                    {thaiDate(s.at)} <small>{clock(s.at)}</small>
+                    {shortDate(s.at)} <small>{clock(s.at)}</small>
                   </td>
                   <td>{mmss(s.durationSec)}</td>
                   <td>
@@ -284,7 +284,7 @@ function HistoryTable({ h }: { h: MachineHistory }) {
             })}
           </tbody>
         </table>
-        {h.sessions.length === 0 && <p className="vz-empty">ยังไม่มีประวัติการวัด</p>}
+        {h.sessions.length === 0 && <p className="vz-empty">No measurement history yet</p>}
       </div>
     </section>
   );

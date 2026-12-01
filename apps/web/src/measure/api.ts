@@ -81,7 +81,7 @@ const thaiShort = (unix: number | null) =>
 
 const toOverview = (n: OverviewDto): NetworkOverview => ({
   ssid: n.ssid,
-  signal: n.connected ? (n.signal !== null ? `สัญญาณ ${n.signal}%` : 'เชื่อมต่อแล้ว') : 'ไม่ได้เชื่อมต่อ',
+  signal: n.connected ? (n.signal !== null ? `Signal ${n.signal}%` : 'Connected') : 'Not connected',
   ip: n.ip ?? '—',
   host: n.hostname ? `${n.hostname}.local` : '—',
   remote: { connected: n.remote_connected, via: 'Cloudflare Tunnel' },
@@ -90,9 +90,9 @@ const toOverview = (n: OverviewDto): NetworkOverview => ({
 });
 
 const LIVE_ERRORS: Record<string, string> = {
-  sensor_unavailable: 'อ่านเซ็นเซอร์ไม่ได้ ตรวจสาย I2C และการต่อ MPU-6050',
-  sensor_busy: 'เซ็นเซอร์กำลังถูกใช้เก็บข้อมูลฝึกโมเดล รอให้บันทึกเสร็จก่อน',
-  internal: 'อ่านสัญญาณไม่สำเร็จ ลองใหม่อีกครั้ง',
+  sensor_unavailable: 'Cannot read the sensor. Check the I2C wiring and the MPU-6050 connection.',
+  sensor_busy: 'The sensor is busy collecting training data. Wait for the recording to finish.',
+  internal: 'Could not read the signal. Please try again.',
 };
 
 const POLL_MS = 1000;
@@ -117,7 +117,7 @@ function realStartLive(setup: MachineSetup, onFrame: (f: LiveFrame) => void, onE
       const st = await request<{ state: string; message: string | null; frame: LiveFrame | null }>('GET', '/measure/live/frame');
       if (over) return;
       if (st.state === 'error') return fail(new ApiError('http', 503, '', st.message ?? 'internal'));
-      if (st.state === 'idle') return fail(new ApiError('http', 409, 'การวัดสดหยุดแล้ว ลองเริ่มใหม่', 'idle'));
+      if (st.state === 'idle') return fail(new ApiError('http', 409, 'Live measurement has stopped. Start again.', 'idle'));
       if (st.frame) {
         elapsed = st.frame.elapsedSec;
         levels.push(st.frame.level);
@@ -159,7 +159,7 @@ export const realMeasureApi: MeasureApi = {
     return {
       name: net.hostname ?? 'VIMPAC',
       sensorOk: st.sensor_ok,
-      sensorText: st.sensor_ok ? 'เซ็นเซอร์ MPU-6050 พร้อม' : 'เซ็นเซอร์มีปัญหา',
+      sensorText: st.sensor_ok ? 'MPU-6050 sensor ready' : 'Sensor problem',
       wifi: net.ssid ?? '—',
       ip: net.ip ?? '—',
     };
@@ -217,13 +217,13 @@ const toFile = (r: RecordingDto): CollectFile => ({
 });
 
 const COLLECT_ERRORS: Record<string, string> = {
-  sensor_unavailable: 'อ่านเซ็นเซอร์ไม่ได้ ตรวจสาย I2C และการต่อ MPU-6050',
-  calibration_failed: 'เซ็นเซอร์ขยับหรือสั่นตอนเตรียม ปิดมอเตอร์ วางเซ็นเซอร์ให้นิ่ง แล้วลองใหม่',
-  quality_rejected: 'อ่านข้อมูลได้ไม่ครบ ระบบไม่บันทึกไฟล์นี้ ลองใหม่',
-  cancelled: 'ยกเลิกการบันทึกแล้ว',
-  internal: 'การบันทึกล้มเหลว ลองใหม่อีกครั้ง',
-  collect_busy: 'มีการบันทึกอื่นกำลังทำงานอยู่',
-  insufficient_storage: 'พื้นที่เก็บข้อมูลบนอุปกรณ์เหลือน้อย',
+  sensor_unavailable: 'Cannot read the sensor. Check the I2C wiring and the MPU-6050 connection.',
+  calibration_failed: 'The sensor moved or vibrated during setup. Turn the motor off, hold the sensor still and try again.',
+  quality_rejected: 'Too many samples were missing, so this file was not saved. Try again.',
+  cancelled: 'Recording cancelled',
+  internal: 'Recording failed. Please try again.',
+  collect_busy: 'Another recording is already running',
+  insufficient_storage: 'The device is low on storage',
 };
 const collectError = (code: string | undefined, fallback: string) => COLLECT_ERRORS[code ?? ''] ?? fallback;
 

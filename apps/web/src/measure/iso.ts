@@ -7,7 +7,7 @@ export type Base = 'rigid' | 'flex';
 export type Zone = 'A' | 'B' | 'C' | 'D';
 export type Limits = [number, number, number];
 
-export const BASE_LABEL: Record<Base, string> = { rigid: 'ฐานแข็ง', flex: 'ฐานยืดหยุ่น' };
+export const BASE_LABEL: Record<Base, string> = { rigid: 'Rigid base', flex: 'Flexible base' };
 
 export function isoLimits(kw: number, base: Base): Limits {
   const big = kw > 15;
@@ -20,19 +20,19 @@ export function zoneOf(v: number, limits: Limits): Zone {
 }
 
 export const ZONES: Record<Zone, { text: string; hint: string; color: string; bg: string; ink: string }> = {
-  A: { text: 'ดี', hint: 'ดี ใช้งานได้ต่อเนื่อง', color: '#2E9E4F', bg: '#E3F4E8', ink: '#1E6B35' },
-  B: { text: 'ยอมรับได้', hint: 'ยอมรับได้ ใช้งานระยะยาวได้', color: '#E3C21C', bg: '#FFF6CC', ink: '#6B5500' },
-  C: { text: 'ไม่น่าพอใจ', hint: 'ไม่น่าพอใจ ควรวางแผนตรวจซ่อม', color: '#EF8A1E', bg: '#FFE8D1', ink: '#8A4300' },
-  D: { text: 'ไม่ยอมรับ', hint: 'ไม่ยอมรับ ควรตรวจสอบโดยเร็ว', color: '#D7392B', bg: '#FCE1DE', ink: '#A1261A' },
+  A: { text: 'Good', hint: 'Good: fine for continuous operation', color: '#2E9E4F', bg: '#E3F4E8', ink: '#1E6B35' },
+  B: { text: 'Acceptable', hint: 'Acceptable: fine for long-term operation', color: '#E3C21C', bg: '#FFF6CC', ink: '#6B5500' },
+  C: { text: 'Unsatisfactory', hint: 'Unsatisfactory: plan an inspection', color: '#EF8A1E', bg: '#FFE8D1', ink: '#8A4300' },
+  D: { text: 'Unacceptable', hint: 'Unacceptable: inspect as soon as possible', color: '#D7392B', bg: '#FCE1DE', ink: '#A1261A' },
 };
 
 export const ZONE_ORDER: Zone[] = ['A', 'B', 'C', 'D'];
 
 /** Text for the "criteria that will be used" card in the setup form. */
 export function classText(kw: number | null, base: Base, custom: number | null): string {
-  if (custom) return `ใช้เกณฑ์กำหนดเอง ${custom} mm/s`;
-  const prefix = kw === null || Number.isNaN(kw) ? 'กรอกกำลังมอเตอร์เพื่อเลือกกลุ่ม · ' : '';
-  return `${prefix}${kw !== null && kw > 15 ? 'เครื่องกลุ่ม 15–300 kW' : 'เครื่องกลุ่ม ≤ 15 kW'} · ${BASE_LABEL[base]}`;
+  if (custom) return `Using custom limit ${custom} mm/s`;
+  const prefix = kw === null || Number.isNaN(kw) ? 'Enter motor power to pick a class · ' : '';
+  return `${prefix}${kw !== null && kw > 15 ? 'Class 15–300 kW' : 'Class ≤ 15 kW'} · ${BASE_LABEL[base]}`;
 }
 
 export interface ZoneRow {
@@ -45,8 +45,8 @@ export interface ZoneRow {
 export function zoneRows(limits: Limits, custom: number | null): ZoneRow[] {
   if (custom) {
     return [
-      { z: 'ผ่าน', desc: 'ต่ำกว่าเกณฑ์', range: `< ${custom}` },
-      { z: 'เกิน', desc: 'สูงกว่าเกณฑ์', range: `≥ ${custom}` },
+      { z: 'Pass', desc: 'Below limit', range: `< ${custom}` },
+      { z: 'Over', desc: 'Above limit', range: `≥ ${custom}` },
     ];
   }
   return ZONE_ORDER.map((z, i) => ({
@@ -59,7 +59,7 @@ export function zoneRows(limits: Limits, custom: number | null): ZoneRow[] {
 
 export function formatDelta(d: number): string {
   const x = Math.round(d * 10) / 10;
-  return x > 0 ? `↑ ${x.toFixed(1)}` : x < 0 ? `↓ ${Math.abs(x).toFixed(1)}` : 'คงที่';
+  return x > 0 ? `↑ ${x.toFixed(1)}` : x < 0 ? `↓ ${Math.abs(x).toFixed(1)}` : 'steady';
 }
 
 /** Status is always conveyed with the arrow/word, colour only reinforces it. */

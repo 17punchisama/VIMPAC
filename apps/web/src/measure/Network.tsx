@@ -20,7 +20,7 @@ export function Network() {
       setMsg({ ok: true, text: okText });
       net.reload();
     } catch (e) {
-      setMsg({ ok: false, text: e instanceof ApiError ? e.message : 'เชื่อมต่อไม่สำเร็จ' });
+      setMsg({ ok: false, text: e instanceof ApiError ? e.message : 'Could not connect' });
     } finally {
       setBusy(false);
     }
@@ -29,25 +29,25 @@ export function Network() {
   const n = net.data;
   return (
     <>
-      <PageHeader title="เครือข่าย" subtitle="เชื่อม Pi กับ Wi-Fi ของโรงงาน หรือเปิด hotspot สำรอง" />
+      <PageHeader title="Network" subtitle="Connect the Pi to the factory Wi-Fi, or turn on its backup hotspot" />
       {net.error && <ErrorNote error={net.error} retry={net.reload} />}
-      {!n && !net.error && <p role="status">กำลังโหลด…</p>}
+      {!n && !net.error && <p role="status">Loading…</p>}
       {n && (
         <>
-          <section className="vz-grid vz-grid--3" aria-label="สถานะเครือข่าย">
+          <section className="vz-grid vz-grid--3" aria-label="Network status">
             <div className="vz-card vz-kpi">
-              <span>เชื่อมต่ออยู่กับ</span>
-              <strong>{n.ssid ?? 'ไม่ได้เชื่อมต่อ'}</strong>
+              <span>Connected to</span>
+              <strong>{n.ssid ?? 'Not connected'}</strong>
               <small className="vz-tone vz-tone--info">Wi-Fi · {n.signal}</small>
             </div>
             <div className="vz-card vz-kpi">
-              <span>ที่อยู่ในวงแลน</span>
+              <span>LAN address</span>
               <strong>{n.ip}</strong>
               <small className="vz-tone vz-tone--muted">{n.host}</small>
             </div>
             <div className="vz-card vz-kpi">
-              <span>เข้าจากภายนอก</span>
-              <strong>{n.remote.connected ? 'เชื่อมต่อแล้ว' : 'ไม่เชื่อมต่อ'}</strong>
+              <span>Remote access</span>
+              <strong>{n.remote.connected ? 'Connected' : 'Not connected'}</strong>
               <small className="vz-tone vz-tone--muted">{n.remote.via}</small>
             </div>
           </section>
@@ -60,26 +60,26 @@ export function Network() {
                 const s = ssid;
                 const p = password;
                 setPassword('');
-                void run(() => measure.connectWifi(s, p), `ส่งคำสั่งเชื่อม ${s} แล้ว`);
+                void run(() => measure.connectWifi(s, p), `Connection to ${s} requested`);
               }}
             >
               <div>
-                <h2>เชื่อม Wi-Fi ใหม่</h2>
-                <p className="vz-hint">ระบบจำเครือข่ายไว้ใช้ครั้งต่อไป</p>
+                <h2>Connect to a new Wi-Fi</h2>
+                <p className="vz-hint">The Pi remembers the network for next time</p>
               </div>
               <div className="vz-fieldset vz-fieldset--row">
                 <label>
-                  ชื่อ Wi-Fi (SSID)
-                  <input value={ssid} onChange={(e) => setSsid(e.target.value)} placeholder="กรอกชื่อเครือข่าย" autoComplete="off" />
+                  Wi-Fi name (SSID)
+                  <input value={ssid} onChange={(e) => setSsid(e.target.value)} placeholder="Network name" autoComplete="off" />
                 </label>
                 <label>
-                  รหัสผ่าน
-                  <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="กรอกรหัสผ่าน" autoComplete="off" />
+                  Password
+                  <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" autoComplete="off" />
                 </label>
               </div>
               <div className="vz-row">
                 <button type="submit" className="vz-btn vz-btn--primary" disabled={busy || !ssid.trim() || !password}>
-                  เชื่อมต่อ
+                  Connect
                 </button>
               </div>
               {msg && (
@@ -88,37 +88,37 @@ export function Network() {
                 </p>
               )}
               <p className="vz-note vz-note--warn">
-                หน้านี้อาจหลุดชั่วคราวขณะสลับเครือข่าย ถ้าเชื่อมไม่ได้ Pi จะเปิด hotspot “{n.hotspot.ssid}” ให้เข้ามาแก้ไข
+                This page may drop while the network switches. If the connection fails, the Pi turns on the “{n.hotspot.ssid}” hotspot so you can fix it.
               </p>
             </form>
 
             <div className="vz-card vz-side-card">
-              <h2>Hotspot ของ Pi</h2>
+              <h2>Pi hotspot</h2>
               <p>
-                <b className="vz-mono">{n.hotspot.ssid}</b> · {n.hotspot.on ? 'เปิดอยู่' : 'ปิดอยู่'}
+                <b className="vz-mono">{n.hotspot.ssid}</b> · {n.hotspot.on ? 'On' : 'Off'}
               </p>
               <p className="vz-hint">
-                ใช้เมื่ออยู่ในพื้นที่ไม่มี Wi-Fi หลังเปิดแล้วให้มือถือเชื่อม {n.hotspot.ssid} แล้วเข้า {n.hotspot.ip}
+                Use it where there is no Wi-Fi. After turning it on, join {n.hotspot.ssid} from your phone and open {n.hotspot.ip}.
               </p>
-              <button type="button" className="vz-btn" disabled={busy} onClick={() => void run(() => measure.setHotspot(!n.hotspot.on), n.hotspot.on ? 'ปิด hotspot แล้ว' : 'เปิด hotspot แล้ว')}>
-                {n.hotspot.on ? 'ปิด hotspot' : 'เปิด hotspot'}
+              <button type="button" className="vz-btn" disabled={busy} onClick={() => void run(() => measure.setHotspot(!n.hotspot.on), n.hotspot.on ? 'Hotspot turned off' : 'Hotspot turned on')}>
+                {n.hotspot.on ? 'Turn off hotspot' : 'Turn on hotspot'}
               </button>
             </div>
           </section>
 
           <section className="vz-card" aria-labelledby="vz-saved">
-            <h2 id="vz-saved">เครือข่ายที่บันทึกไว้</h2>
-            {n.saved.length === 0 && <p className="vz-empty">ยังไม่มีเครือข่ายที่บันทึกไว้</p>}
+            <h2 id="vz-saved">Saved networks</h2>
+            {n.saved.length === 0 && <p className="vz-empty">No saved networks yet</p>}
             <ul className="vz-saved-list">
               {n.saved.map((s) => (
                 <li key={s.ssid}>
                   <span className="vz-mono">{s.ssid}</span>
-                  <span>{s.active ? 'ใช้งานอยู่' : s.lastUsed ? `ใช้ล่าสุด ${s.lastUsed}` : ''}</span>
+                  <span>{s.active ? 'In use' : s.lastUsed ? `Last used ${s.lastUsed}` : ''}</span>
                   {s.active ? (
-                    <b className="vz-tone vz-tone--info">เชื่อมต่อแล้ว</b>
+                    <b className="vz-tone vz-tone--info">Connected</b>
                   ) : (
-                    <button type="button" className="vz-btn" disabled={busy} onClick={() => void run(() => measure.connectSaved(s.ssid), `ส่งคำสั่งเชื่อม ${s.ssid} แล้ว`)}>
-                      เชื่อมต่อ
+                    <button type="button" className="vz-btn" disabled={busy} onClick={() => void run(() => measure.connectSaved(s.ssid), `Connection to ${s.ssid} requested`)}>
+                      Connect
                     </button>
                   )}
                 </li>
