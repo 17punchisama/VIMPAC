@@ -1,4 +1,5 @@
-"""Predict normal/abnormal from a vibration CSV with the two ONNX models (XGBoost + 1D-CNN).
+"""Predict the machine condition (classes in models/meta.json, e.g. normal/unbalance/looseness/others) from a vibration CSV
+with the two ONNX models (XGBoost + 1D-CNN).
 
 Library : from predict_onnx import Predictor; Predictor("models").predict("file.csv") -> dict
 CLI     : python predict_onnx.py <file_or_dir> [...] [--models models] [--json]
@@ -14,13 +15,12 @@ import onnxruntime as ort
 
 import fft_features as F
 
-THRESHOLD = 0.5  # window is abnormal if p(abnormal) >= this; file verdict if ratio of such windows >= this
-
 
 class Predictor:
     def __init__(self, models_dir: str = "models"):
         d = Path(models_dir)
         self.meta = json.loads((d / "meta.json").read_text())
+        self.classes = self.meta["classes"]
         if self.meta["fs_hz"] != F.FS or self.meta["window"] != F.WINDOW or self.meta["n_bins"] != F.N_BINS:
             raise RuntimeError("models/meta.json does not match fft_features.py settings; retrain or sync")
         opts = ort.SessionOptions()
@@ -30,20 +30,22 @@ class Predictor:
 
     def _xgb_p(self, X: np.ndarray) -> np.ndarray:
         probs = self.xgb.run(None, {"input": X})[1]
-        if isinstance(probs, list):  # list of {class: p} dicts
-            return np.array([p[1] for p in probs])
-        return np.asarray(probs)[:, 1]
+        if isinstance(probs, list):  # list of {class_index: p} dicts
+            return np.array([[p[i] for i in range(len(self.classes))] for p in probs])
+        return np.asarray(probs)
 
     def _cnn_p(self, X: np.ndarray) -> np.ndarray:
         lg = self.cnn.run(None, {"input": X})[0]
         e = np.exp(lg - lg.max(1, keepdims=True))
-        return (e / e.sum(1, keepdims=True))[:, 1]
+        return e / e.sum(1, keepdims=True)
 
-    @staticmethod
-    def _summary(p: np.ndarray) -> dict:
-        ratio = float((p >= THRESHOLD).mean())
-        return {"verdict": F.LABELS[int(ratio >= THRESHOLD)], "abnormal_ratio": round(ratio, 4),
-                "mean_p_abnormal": round(float(p.mean()), 4)}
+    def _summary(self, p: np.ndarray) -> dict:
+        """p: (windows, classes). Verdict = class with the highest mean probability over all windows."""
+        mean = p.mean(axis=0)
+        votes = np.bincount(p.argmax(1), minlength=len(self.classes)) / len(p)
+        return {"verdict": self.classes[int(mean.argmax())],
+                "mean_p": {c: round(float(m), 4) for c, m in zip(self.classes, mean)},
+                "window_share": {c: round(float(v), 4) for c, v in zip(self.classes, votes)}}
 
     def predict(self, csv_path: str) -> dict:
         recs = F.read_recordings(csv_path)
@@ -66,6 +68,7 @@ class Predictor:
             "rms_mms": {a: round(float(np.sqrt(np.mean(data[:, i] ** 2))), 4) for i, a in enumerate(("vx", "vy", "vz"))},
         }
         out["agree"] = out["xgboost"]["verdict"] == out["cnn1d"]["verdict"]
+        out["classes"] = self.classes
         return out
 
 
@@ -92,9 +95,10 @@ def main() -> None:
             print(json.dumps(r, ensure_ascii=False))
         else:
             x, c = r["xgboost"], r["cnn1d"]
+            share = lambda m: " ".join(f"{k} {v:.0%}" for k, v in m["window_share"].items())
             print(f"{r['file']} ({r['window_count']} windows, {r['source_rate_hz']:.0f} Hz)\n"
-                  f"  XGBoost : {x['verdict'].upper():8s} abnormal windows {x['abnormal_ratio']:.0%}  mean p={x['mean_p_abnormal']:.2f}\n"
-                  f"  1D-CNN  : {c['verdict'].upper():8s} abnormal windows {c['abnormal_ratio']:.0%}  mean p={c['mean_p_abnormal']:.2f}\n"
+                  f"  XGBoost : {x['verdict'].upper():10s} windows: {share(x)}\n"
+                  f"  1D-CNN  : {c['verdict'].upper():10s} windows: {share(c)}\n"
                   f"  {'models agree' if r['agree'] else 'MODELS DISAGREE'} | RMS mm/s {r['rms_mms']}")
 
 
