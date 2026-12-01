@@ -47,7 +47,7 @@ describe('real collect client', () => {
     expect(calls).toContain('POST /api/v1/collect/record');
   });
 
-  it('turns an error code into a Thai message', async () => {
+  it('turns an error code into an English message', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => (url.endsWith('/status') ? json({ state: 'error', message: 'calibration_failed' }) : json({}, 202))),
@@ -58,6 +58,6 @@ describe('real collect client', () => {
         { onState: () => undefined, onProgress: () => undefined, onDone: () => undefined, onError: resolve },
       );
     });
-    expect(err.message).toContain('ปิดมอเตอร์');
+    expect(err.message).toContain('Turn the motor off');
   });
 });

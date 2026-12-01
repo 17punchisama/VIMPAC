@@ -8,26 +8,26 @@ interface Props {
   timeSynced: boolean | undefined;
 }
 
-/** Banners shown on every page when their condition holds (wireframe: "แบนเนอร์"). */
+/** Banners shown on every page when their condition holds. */
 export function Banners({ offline, lastOkAt, timeSynced }: Props) {
   const [dismissed, setDismissed] = useState(false);
   return (
     <div className="banners">
       {offline && (
         <div className="banner banner--offline" role="alert">
-          <strong>ออฟไลน์</strong>
+          <strong>Offline</strong>
           <span>
-            ติดต่ออุปกรณ์ไม่ได้ ·{' '}
-            {lastOkAt ? `แสดงข้อมูลล่าสุดที่ได้รับเมื่อ ${formatDateTime(lastOkAt)}` : 'ยังไม่เคยได้รับข้อมูลจากอุปกรณ์'}
+            Cannot reach the device ·{' '}
+            {lastOkAt ? `showing data last received at ${formatDateTime(lastOkAt)}` : 'no data has been received from the device yet'}
           </span>
         </div>
       )}
       {timeSynced === false && !dismissed && (
         <div className="banner banner--time" role="status">
-          <strong>เวลายังไม่ sync</strong>
-          <span>เวลาของอุปกรณ์ยังไม่ sync ข้อมูลช่วงนี้อาจมีเวลาคลาดเคลื่อน</span>
+          <strong>Clock not synced</strong>
+          <span>The device clock is not synced, so timestamps in this period may be off.</span>
           <button type="button" className="btn btn--ghost" onClick={() => setDismissed(true)}>
-            ปิด
+            Dismiss
           </button>
         </div>
       )}

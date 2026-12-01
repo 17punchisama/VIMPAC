@@ -47,10 +47,10 @@ interface Seed {
 }
 
 const SEEDS: Seed[] = [
-  { m: mm('MTR-C', 'มอเตอร์ C', 7.5, 'rigid', 895, 30), v: [1.7, 1.8, 2.0, 2.3, 2.9, 3.4, 4.1, 4.6, 5.1], fault: 'Unbalance', fat: 2.8, c: [95, 94, 92, 88, 71, 79, 84, 86, 87] },
-  { m: mm('MTR-B', 'มอเตอร์ B', 11, 'flex', 1460, 50), v: [2.2, 2.3, 2.4, 2.6, 2.9, 3.1, 3.0, 3.3, 3.4], fault: 'Foundation looseness', fat: 2.9, c: [93, 91, 90, 86, 64, 70, 68, 72, 74] },
-  { m: mm('MTR-E', 'มอเตอร์ E', 4, 'rigid', 2900, 50), v: [1.9, 2.0, 2.1, 2.0, 2.2, 2.3, 2.1, 2.2, 2.2], fault: 'Normal', fat: 99, c: [92, 92, 90, 91, 90, 89, 91, 90, 91] },
-  { m: mm('MTR-A', 'มอเตอร์ A', 5.5, 'rigid', 1450, 50), v: [1.0, 1.1, 0.9, 1.2, 1.1, 1.0, 1.2, 1.1, 1.1], fault: 'Normal', fat: 99, c: [97, 96, 97, 95, 96, 97, 96, 96, 96] },
+  { m: mm('MTR-C', 'Motor C', 7.5, 'rigid', 895, 30), v: [1.7, 1.8, 2.0, 2.3, 2.9, 3.4, 4.1, 4.6, 5.1], fault: 'Unbalance', fat: 2.8, c: [95, 94, 92, 88, 71, 79, 84, 86, 87] },
+  { m: mm('MTR-B', 'Motor B', 11, 'flex', 1460, 50), v: [2.2, 2.3, 2.4, 2.6, 2.9, 3.1, 3.0, 3.3, 3.4], fault: 'Foundation looseness', fat: 2.9, c: [93, 91, 90, 86, 64, 70, 68, 72, 74] },
+  { m: mm('MTR-E', 'Motor E', 4, 'rigid', 2900, 50), v: [1.9, 2.0, 2.1, 2.0, 2.2, 2.3, 2.1, 2.2, 2.2], fault: 'Normal', fat: 99, c: [92, 92, 90, 91, 90, 89, 91, 90, 91] },
+  { m: mm('MTR-A', 'Motor A', 5.5, 'rigid', 1450, 50), v: [1.0, 1.1, 0.9, 1.2, 1.1, 1.0, 1.2, 1.1, 1.1], fault: 'Normal', fat: 99, c: [97, 96, 97, 95, 96, 97, 96, 96, 96] },
 ];
 
 function mm(id: string, name: string, kw: number, base: Base, rpm: number, hz: number): MeasureMachine {
@@ -86,7 +86,7 @@ export function buildHistory(): MachineHistory[] {
         durationSec: DURS[i],
         rms: v,
         cnn: predictionFor(label, s.c[i] / 100),
-        by: i % 3 === 2 ? 'วิศวกร 2' : 'วิศวกร 1',
+        by: i % 3 === 2 ? 'Engineer 2' : 'Engineer 1',
       };
     }),
   }));
@@ -127,10 +127,10 @@ export function liveFrame(setup: MachineSetup, level: number, elapsedSec: number
     });
 
   const peaks: MotorPeak[] = [
-    { label: '1× รอบหมุน', hz: f1, x: peak(rms.x, share.one), y: peak(rms.y, share.one), z: peak(rms.z, share.one) },
-    { label: '2× รอบหมุน', hz: f2, x: peak(rms.x, share.two), y: peak(rms.y, share.two), z: peak(rms.z, share.two) },
+    { label: '1× shaft speed', hz: f1, x: peak(rms.x, share.one), y: peak(rms.y, share.one), z: peak(rms.z, share.one) },
+    { label: '2× shaft speed', hz: f2, x: peak(rms.x, share.two), y: peak(rms.y, share.two), z: peak(rms.z, share.two) },
   ];
-  if (f50) peaks.push({ label: '2× ความถี่ไฟ', hz: f50, x: peak(rms.x, share.line), y: peak(rms.y, share.line), z: peak(rms.z, share.line) });
+  if (f50) peaks.push({ label: '2× line frequency', hz: f50, x: peak(rms.x, share.line), y: peak(rms.y, share.line), z: peak(rms.z, share.line) });
 
   const conf = 0.8 + rand() * 0.1;
   return {
@@ -154,10 +154,10 @@ export function liveFrame(setup: MachineSetup, level: number, elapsedSec: number
 
 // ---------- the mock API ----------
 const COLLECT_SEED: CollectFile[] = [
-  { filename: 'normal_mtrA_01.csv', label: 'NORMAL', machineName: 'มอเตอร์ A', durationSec: 60, rows: 59812, sizeMb: 1.9, at: '2026-11-29T07:20:00Z' },
-  { filename: 'unbal_mtrC_50g.csv', label: 'UNBALANCE', machineName: 'มอเตอร์ C', durationSec: 60, rows: 59790, sizeMb: 1.9, at: '2026-11-29T07:05:00Z' },
-  { filename: 'loose_mtrB_bolt.csv', label: 'LOOSENESS', machineName: 'มอเตอร์ B', durationSec: 30, rows: 29904, sizeMb: 0.9, at: '2026-11-28T09:41:00Z' },
-  { filename: 'normal_mtrE_01.csv', label: 'NORMAL', machineName: 'มอเตอร์ E', durationSec: 60, rows: 59811, sizeMb: 1.9, at: '2026-11-28T03:12:00Z' },
+  { filename: 'normal_mtrA_01.csv', label: 'NORMAL', machineName: 'Motor A', durationSec: 60, rows: 59812, sizeMb: 1.9, at: '2026-11-29T07:20:00Z' },
+  { filename: 'unbal_mtrC_50g.csv', label: 'UNBALANCE', machineName: 'Motor C', durationSec: 60, rows: 59790, sizeMb: 1.9, at: '2026-11-29T07:05:00Z' },
+  { filename: 'loose_mtrB_bolt.csv', label: 'LOOSENESS', machineName: 'Motor B', durationSec: 30, rows: 29904, sizeMb: 0.9, at: '2026-11-28T09:41:00Z' },
+  { filename: 'normal_mtrE_01.csv', label: 'NORMAL', machineName: 'Motor E', durationSec: 60, rows: 59811, sizeMb: 1.9, at: '2026-11-28T03:12:00Z' },
 ];
 const COUNT_SEED: Record<CollectLabel, number> = { NORMAL: 14, UNBALANCE: 9, LOOSENESS: 6, OTHERS: 3 };
 
@@ -176,24 +176,24 @@ export function createMockMeasureApi(opts: MockMeasureOptions = {}): MeasureApi 
   const collect: CollectOverview = { files: [...COLLECT_SEED], counts: { ...COUNT_SEED } };
   const net: NetworkOverview = {
     ssid: 'Factory-Line2',
-    signal: 'สัญญาณดี',
+    signal: 'Good signal',
     ip: '192.168.1.42',
     host: 'vimpac.local',
     remote: { connected: true, via: 'vimpac.site · Cloudflare Tunnel' },
     hotspot: { ssid: 'Pi5-Control', on: false, ip: '10.42.0.1' },
     saved: [
       { ssid: 'Factory-Line2', active: true, lastUsed: null },
-      { ssid: 'Lab-KMITL', active: false, lastUsed: '27 พ.ย.' },
-      { ssid: 'iPhone-Hotspot', active: false, lastUsed: '20 พ.ย.' },
+      { ssid: 'Lab-KMITL', active: false, lastUsed: 'Nov 27' },
+      { ssid: 'iPhone-Hotspot', active: false, lastUsed: 'Nov 20' },
     ],
   };
   const delay = <T,>(v: T) => new Promise<T>((r) => setTimeout(() => r(structuredClone(v)), 30));
 
   return {
     mode: 'mock',
-    profile: () => delay<Profile>({ displayName: 'วิศวกร 1', initials: 'E1', role }),
+    profile: () => delay<Profile>({ displayName: 'Engineer 1', initials: 'E1', role }),
     deviceCard: () =>
-      delay<DeviceCard>({ name: 'VIMPAC-01', sensorOk: true, sensorText: 'เซ็นเซอร์ MPU-6050 พร้อม', wifi: net.ssid ?? '—', ip: net.ip }),
+      delay<DeviceCard>({ name: 'VIMPAC-01', sensorOk: true, sensorText: 'MPU-6050 sensor ready', wifi: net.ssid ?? '—', ip: net.ip }),
     history: () => delay(history),
     saveSession: async (s) => {
       history.find((h) => h.machine.id === s.machineId)?.sessions.push(s);
@@ -227,7 +227,7 @@ export function createMockMeasureApi(opts: MockMeasureOptions = {}): MeasureApi 
             durationSec: Math.max(1, elapsed),
             rms,
             cnn: predictionFor(limitFault, 0.87),
-            by: 'วิศวกร 1',
+            by: 'Engineer 1',
           };
         },
       };
@@ -236,7 +236,7 @@ export function createMockMeasureApi(opts: MockMeasureOptions = {}): MeasureApi 
     collectMachines: async () => history.map((h) => ({ id: h.machine.id, name: h.machine.name })),
     collectArchiveUrl: null,
     startCollect(cfg: CollectConfig, cb): CollectHandle {
-      if (role !== 'super_admin') throw new ApiError('http', 403, 'เฉพาะ Super admin');
+      if (role !== 'super_admin') throw new ApiError('http', 403, 'Super admin only');
       let done = 0;
       let timer: ReturnType<typeof setInterval> | undefined;
       cb.onState('calibrating');
@@ -274,7 +274,7 @@ export function createMockMeasureApi(opts: MockMeasureOptions = {}): MeasureApi 
     },
     network: () => delay(net),
     connectWifi: async (ssid, password) => {
-      if (!ssid.trim() || !password) throw new ApiError('http', 400, 'กรอกชื่อ Wi-Fi และรหัสผ่าน', 'invalid');
+      if (!ssid.trim() || !password) throw new ApiError('http', 400, 'Enter the Wi-Fi name and password', 'invalid');
       net.saved.forEach((s) => (s.active = false));
       const found = net.saved.find((s) => s.ssid === ssid);
       if (found) found.active = true;

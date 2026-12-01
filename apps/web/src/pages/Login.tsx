@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useAuth } from '../auth';
 import { Banners } from '../components/Banners';
-import { MockSwitcher } from '../components/MockSwitcher';
 import { useApiBundle, useConnection } from '../context';
 import { loginErrorMessage } from '../lib/errors';
 
@@ -33,13 +32,13 @@ export function Login() {
       <main className="login">
         <form className="card login__card" onSubmit={submit}>
           <h1 className="login__logo">VIMPAC</h1>
-          <p>เข้าสู่ระบบเพื่อดูการสั่นของเครื่องจักรทุกเครื่อง</p>
+          <p>Sign in to monitor machine vibration</p>
           <label className="field">
-            ชื่อผู้ใช้
+            Username
             <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
           </label>
           <label className="field">
-            รหัสผ่าน
+            Password
             <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
           </label>
           {error && (
@@ -48,16 +47,15 @@ export function Login() {
             </p>
           )}
           <button type="submit" className="btn btn--primary" disabled={busy}>
-            {busy ? 'กำลังเข้าสู่ระบบ…' : 'เข้าสู่ระบบ'}
+            {busy ? 'Signing in…' : 'Sign in'}
           </button>
           {mock && (
             <p className="hint">
-              โหมดจำลอง: ผู้ใช้ <code>{mock.demo.username}</code> รหัสผ่าน <code>{mock.demo.password}</code>
+              Demo mode: user <code>{mock.demo.username}</code>, password <code>{mock.demo.password}</code>
             </p>
           )}
         </form>
       </main>
-      <MockSwitcher />
     </>
   );
 }

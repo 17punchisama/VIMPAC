@@ -12,7 +12,7 @@ import { NOT_AVAILABLE_CODE, type MeasureApi } from './api';
 import { MeasureProvider } from './context';
 import { classText, deltaTone, formatDelta, isoLimits, zoneOf, zoneRows, ZONES } from './iso';
 import { buildHistory, createMockMeasureApi, liveFrame, rng } from './mock';
-import { clock, mmss, thaiDate, toCsv, withCsv } from './format';
+import { clock, mmss, shortDate, toCsv, withCsv } from './format';
 import { toSetup } from './Measure';
 
 function mount(hash: string, measure: MeasureApi = createMockMeasureApi({ liveIntervalMs: 20, collectSpeed: 60 })) {
@@ -30,9 +30,9 @@ function mount(hash: string, measure: MeasureApi = createMockMeasureApi({ liveIn
 }
 
 async function login() {
-  await userEvent.type(await screen.findByLabelText('ชื่อผู้ใช้'), DEMO_USER);
-  await userEvent.type(screen.getByLabelText('รหัสผ่าน'), DEMO_PASSWORD);
-  await userEvent.click(screen.getByRole('button', { name: 'เข้าสู่ระบบ' }));
+  await userEvent.type(await screen.findByLabelText('Username'), DEMO_USER);
+  await userEvent.type(screen.getByLabelText('Password'), DEMO_PASSWORD);
+  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 }
 
 beforeEach(() => {
@@ -55,22 +55,22 @@ describe('ISO zones', () => {
 
   it('describes the criteria rows, with a custom limit as pass/over', () => {
     expect(zoneRows([1.4, 2.8, 4.5], null).map((r) => r.range)).toEqual(['< 1.4', '1.4 – 2.8', '2.8 – 4.5', '≥ 4.5']);
-    expect(zoneRows([1.4, 2.8, 4.5], 3).map((r) => r.z)).toEqual(['ผ่าน', 'เกิน']);
+    expect(zoneRows([1.4, 2.8, 4.5], 3).map((r) => r.z)).toEqual(['Pass', 'Over']);
     expect(classText(20, 'flex', null)).toContain('15–300 kW');
-    expect(classText(null, 'rigid', null)).toContain('กรอกกำลังมอเตอร์');
+    expect(classText(null, 'rigid', null)).toContain('Enter motor power');
   });
 
   it('shows change as an arrow plus word, not only a colour', () => {
     expect(formatDelta(0.5)).toBe('↑ 0.5');
     expect(formatDelta(-0.5)).toBe('↓ 0.5');
-    expect(formatDelta(0.01)).toBe('คงที่');
+    expect(formatDelta(0.01)).toBe('steady');
     expect([0.3, -0.3, 0.1].map(deltaTone)).toEqual(['worse', 'better', 'same']);
   });
 });
 
 describe('formatting', () => {
   it('formats Thai dates in UTC+7 and durations', () => {
-    expect(thaiDate('2026-11-29T17:30:00Z')).toBe('30 พ.ย.');
+    expect(shortDate('2026-11-29T17:30:00Z')).toBe('Nov 30');
     expect(clock('2026-11-29T02:40:00Z')).toBe('09:40');
     expect(mmss(134)).toBe('02:14');
     expect(withCsv('abc')).toBe('abc.csv');
@@ -104,8 +104,8 @@ describe('mock data', () => {
   });
 
   it('validates the setup form values', () => {
-    const base = { pre: '', name: ' มอเตอร์ ', id: 'M1', kw: '7.5', base: 'rigid' as const, rpm: '', hz: '', custom: '' };
-    expect(toSetup(base)).toMatchObject({ name: 'มอเตอร์', id: 'M1', kw: 7.5, rpm: null, supplyHz: null });
+    const base = { pre: '', name: ' Motor ', id: 'M1', kw: '7.5', base: 'rigid' as const, rpm: '', hz: '', custom: '' };
+    expect(toSetup(base)).toMatchObject({ name: 'Motor', id: 'M1', kw: 7.5, rpm: null, supplyHz: null });
     expect(toSetup({ ...base, kw: '' })).toBeNull();
     expect(toSetup({ ...base, kw: '-1' })).toBeNull();
     expect(toSetup({ ...base, id: ' ' })).toBeNull();
@@ -149,71 +149,65 @@ describe('dashboard', () => {
   it('shows machines, text zone status, trend, insight and history after login', async () => {
     mount('#/');
     await login();
-    expect(await screen.findByRole('heading', { name: 'แดชบอร์ด' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
     const cards = await screen.findAllByRole('button', { pressed: undefined, name: /kW/ });
     expect(cards).toHaveLength(4);
     expect(within(cards[0]).getByText('Zone D')).toBeInTheDocument();
-    expect(screen.getByText(/อยู่โซน D ตั้งแต่/)).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /ประวัติการวัด · มอเตอร์ C/ })).toBeInTheDocument();
+    expect(screen.getByText(/In zone D since/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Measurement history · Motor C/ })).toBeInTheDocument();
     expect(screen.getAllByRole('row')).toHaveLength(1 + 9);
-    expect(screen.getByText('ข้อมูลในหน้านี้เป็นข้อมูลจำลองสำหรับดูหน้าตา ไม่ได้มาจากเซนเซอร์')).toBeInTheDocument();
+    expect(screen.getByText('The data on this page is simulated to show the layout. It does not come from the sensor.')).toBeInTheDocument();
   });
 
   it('switches machine when a card is pressed', async () => {
     mount('#/');
     await login();
-    await userEvent.click(await screen.findByRole('button', { name: /มอเตอร์ A/ }));
-    expect(await screen.findByRole('heading', { name: /ประวัติการวัด · มอเตอร์ A/ })).toBeInTheDocument();
-    expect(screen.getByText(/ไม่พบแนวโน้มผิดปกติ/)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: /Motor A/ }));
+    expect(await screen.findByRole('heading', { name: /Measurement history · Motor A/ })).toBeInTheDocument();
+    expect(screen.getByText(/No abnormal trend/)).toBeInTheDocument();
   });
 
   it('says plainly when the device has no API for this yet', async () => {
     const real: MeasureApi = { ...createMockMeasureApi(), history: () => Promise.reject(new ApiError('http', 501, 'x', NOT_AVAILABLE_CODE)) };
     mount('#/', real);
     await login();
-    expect(await screen.findByText(/API ยังไม่รองรับ/)).toBeInTheDocument();
+    expect(await screen.findByText(/the API does not support it/)).toBeInTheDocument();
   });
 
-  it('lets the legacy anomaly screens stay reachable', async () => {
-    mount('#/devices');
-    await login();
-    expect(await screen.findByText('เครื่องจักรทั้งหมดของอุปกรณ์นี้')).toBeInTheDocument();
-  });
 });
 
 describe('measure', () => {
   it('requires name, id and power before starting', async () => {
     mount('#/measure');
     await login();
-    await userEvent.click(await screen.findByRole('button', { name: 'เริ่มวัด' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('กรอกชื่อ รหัสเครื่อง และกำลังมอเตอร์ให้ครบก่อนเริ่มวัด');
+    await userEvent.click(await screen.findByRole('button', { name: 'Start measuring' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enter the name, machine ID and motor power before starting');
   });
 
   it('updates the criteria card as power and base change', async () => {
     mount('#/measure');
     await login();
-    await userEvent.type(await screen.findByLabelText(/กำลังมอเตอร์/), '22');
-    expect(screen.getByText(/เครื่องกลุ่ม 15–300 kW · ฐานแข็ง/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /ฐานยืดหยุ่น/ }));
+    await userEvent.type(await screen.findByLabelText(/Motor power/), '22');
+    expect(screen.getByText(/Class 15–300 kW · Rigid base/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Flexible base/ }));
     expect(screen.getByText('< 3.5')).toBeInTheDocument();
   });
 
   it('runs a live measurement from a preset and saves it to the history', async () => {
     const api = mount('#/measure');
     await login();
-    await userEvent.click(await screen.findByRole('button', { name: 'มอเตอร์ C · MTR-C' }));
-    expect(screen.getByLabelText(/ชื่อเครื่องจักร/)).toHaveValue('มอเตอร์ C');
-    await userEvent.click(screen.getByRole('button', { name: 'เริ่มวัด' }));
-    expect(await screen.findByText(/กำลังวัดสด/)).toBeInTheDocument();
-    expect(await screen.findByText('ผลทำนาย · 1D-CNN')).toBeInTheDocument();
-    expect(screen.getByText('ผลทำนาย · XGBoost')).toBeInTheDocument();
-    expect(screen.getByText('การสั่นที่ความถี่มอเตอร์')).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Motor C · MTR-C' }));
+    expect(screen.getByLabelText(/Machine name/)).toHaveValue('Motor C');
+    await userEvent.click(screen.getByRole('button', { name: 'Start measuring' }));
+    expect(await screen.findByText(/Measuring live/)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Fault diagnosis' })).toBeInTheDocument();
+    expect(screen.getByText('Vibration at motor frequencies')).toBeInTheDocument();
     // hiding an axis keeps the others
-    await userEvent.click(screen.getByRole('button', { name: 'แกน X' }));
-    expect(screen.getByRole('button', { name: 'แกน X' })).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(screen.getByRole('button', { name: 'Axis X' }));
+    expect(screen.getByRole('button', { name: 'Axis X' })).toHaveAttribute('aria-pressed', 'false');
 
-    await userEvent.click(screen.getByRole('button', { name: 'จบและบันทึกผล' }));
-    expect(await screen.findByText('บันทึกผลการวัดแล้ว')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Finish and save' }));
+    expect(await screen.findByText('Measurement saved')).toBeInTheDocument();
     const h = await api.history();
     expect(h.find((x) => x.machine.id === 'MTR-C')!.sessions).toHaveLength(10);
   });
@@ -221,11 +215,11 @@ describe('measure', () => {
   it('pauses the picture without stopping the measurement', async () => {
     mount('#/measure');
     await login();
-    await userEvent.click(await screen.findByRole('button', { name: 'มอเตอร์ A · MTR-A' }));
-    await userEvent.click(screen.getByRole('button', { name: 'เริ่มวัด' }));
-    await screen.findByText(/กำลังวัดสด/);
-    await userEvent.click(screen.getByRole('button', { name: 'หยุดภาพ' }));
-    expect(screen.getByText('หยุดภาพไว้ เซ็นเซอร์ยังวัดต่อเบื้องหลัง')).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Motor A · MTR-A' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Start measuring' }));
+    await screen.findByText(/Measuring live/);
+    await userEvent.click(screen.getByRole('button', { name: 'Freeze view' }));
+    expect(screen.getByText('The view is frozen. The sensor keeps measuring in the background.')).toBeInTheDocument();
   });
 });
 
@@ -233,31 +227,50 @@ describe('collect', () => {
   it('walks prepare -> record -> check and updates the counts', async () => {
     mount('#/collect');
     await login();
-    expect(await screen.findByText('เฉพาะ Super admin')).toBeInTheDocument();
-    expect(await screen.findByText(/จำนวนไฟล์ตามป้าย · 32 ไฟล์/)).toBeInTheDocument();
-    expect(screen.getByText(/OTHERS มีน้อย/)).toBeInTheDocument();
+    expect(await screen.findByText('Super admin only')).toBeInTheDocument();
+    expect(await screen.findByText(/Files per label · 32 files/)).toBeInTheDocument();
+    expect(screen.getByText(/OTHERS has few files/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'UNBALANCE' }));
-    await userEvent.click(screen.getByRole('button', { name: 'เริ่มเก็บ' }));
-    expect(await screen.findByText(/เซ็นเซอร์พร้อม/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'เริ่มบันทึก' }));
-    expect(await screen.findByText(/ตรวจไฟล์แล้ว/, undefined, { timeout: 3000 })).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByText(/จำนวนไฟล์ตามป้าย · 33 ไฟล์/)).toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+    expect(await screen.findByText(/Sensor ready/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Record' }));
+    expect(await screen.findByText(/File checked/, undefined, { timeout: 3000 })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(/Files per label · 33 files/)).toBeInTheDocument());
   });
 
   it('is blocked for people who are not Super admin', async () => {
     mount('#/collect', createMockMeasureApi({ role: 'user' }));
     await login();
-    expect(await screen.findByRole('alert')).toHaveTextContent('หน้านี้ใช้ได้เฉพาะ Super admin');
-    expect(screen.queryByRole('link', { name: 'เก็บข้อมูลฝึกโมเดล' })).toBeNull();
+    expect(await screen.findByRole('alert')).toHaveTextContent('This page is for Super admins only');
+    expect(screen.queryByRole('link', { name: 'Collect training data' })).toBeNull();
   });
 
   it('refuses an out-of-range duration', async () => {
     mount('#/collect');
     await login();
-    const d = await screen.findByLabelText(/ระยะเวลา/);
+    const d = await screen.findByLabelText(/Duration/);
     await userEvent.clear(d);
     await userEvent.type(d, '2');
-    expect(screen.getByRole('button', { name: 'เริ่มเก็บ' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled();
+  });
+});
+
+describe('fault diagnosis', () => {
+  it('shows both models side by side with a verdict and the class comparison', async () => {
+    mount('#/diagnosis');
+    await login();
+    await userEvent.click(await screen.findByRole('button', { name: /Diagnose Motor C/ }));
+    expect(await screen.findByRole('region', { name: 'Diagnosis result' })).toBeInTheDocument();
+    expect(await screen.findByText('Class-by-class comparison')).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { name: /^(1D-CNN|XGBoost)$/ })).toHaveLength(2);
+    expect(screen.getByText(/Stability/)).toBeInTheDocument();
+  });
+
+  it('has a menu entry and no legacy anomaly-detector entry', async () => {
+    mount('#/');
+    await login();
+    expect(await screen.findByRole('link', { name: /Fault diagnosis/ })).toBeInTheDocument();
+    expect(screen.queryByText(/anomaly detection/i)).toBeNull();
   });
 });
 
@@ -266,32 +279,32 @@ describe('network', () => {
     mount('#/network');
     await login();
     expect(await screen.findByText('192.168.1.42')).toBeInTheDocument();
-    const connect = screen.getAllByRole('button', { name: 'เชื่อมต่อ' }).find((b) => (b as HTMLButtonElement).type === 'submit')!;
+    const connect = screen.getAllByRole('button', { name: 'Connect' }).find((b) => (b as HTMLButtonElement).type === 'submit')!;
     expect(connect).toBeDisabled();
-    await userEvent.type(screen.getByLabelText('ชื่อ Wi-Fi (SSID)'), 'Plant-5G');
-    await userEvent.type(screen.getByLabelText('รหัสผ่าน'), 'secret-pass');
+    await userEvent.type(screen.getByLabelText('Wi-Fi name (SSID)'), 'Plant-5G');
+    await userEvent.type(screen.getByLabelText('Password'), 'secret-pass');
     expect(connect).toBeEnabled();
   });
 
   it('clears the password after submitting and never prints it', async () => {
     mount('#/network');
     await login();
-    await userEvent.type(await screen.findByLabelText('ชื่อ Wi-Fi (SSID)'), 'Plant-5G');
-    await userEvent.type(screen.getByLabelText('รหัสผ่าน'), 'secret-pass');
-    await userEvent.click(screen.getAllByRole('button', { name: 'เชื่อมต่อ' }).find((b) => (b as HTMLButtonElement).type === 'submit')!);
-    expect(await screen.findByText('ส่งคำสั่งเชื่อม Plant-5G แล้ว')).toBeInTheDocument();
-    expect(screen.getByLabelText('รหัสผ่าน')).toHaveValue('');
+    await userEvent.type(await screen.findByLabelText('Wi-Fi name (SSID)'), 'Plant-5G');
+    await userEvent.type(screen.getByLabelText('Password'), 'secret-pass');
+    await userEvent.click(screen.getAllByRole('button', { name: 'Connect' }).find((b) => (b as HTMLButtonElement).type === 'submit')!);
+    expect(await screen.findByText('Connection to Plant-5G requested')).toBeInTheDocument();
+    expect(screen.getByLabelText('Password')).toHaveValue('');
     expect(document.body.textContent).not.toContain('secret-pass');
   });
 
   it('switches to a saved network and toggles the hotspot', async () => {
     mount('#/network');
     await login();
-    const saved = await screen.findByRole('heading', { name: 'เครือข่ายที่บันทึกไว้' });
+    const saved = await screen.findByRole('heading', { name: 'Saved networks' });
     const list = saved.closest('section')!;
-    await userEvent.click(within(list).getAllByRole('button', { name: 'เชื่อมต่อ' })[0]);
-    expect(await screen.findByText(/ส่งคำสั่งเชื่อม Lab-KMITL แล้ว/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'เปิด hotspot' }));
-    expect(await screen.findByRole('button', { name: 'ปิด hotspot' })).toBeInTheDocument();
+    await userEvent.click(within(list).getAllByRole('button', { name: 'Connect' })[0]);
+    expect(await screen.findByText(/Connection to Lab-KMITL requested/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Turn on hotspot' }));
+    expect(await screen.findByRole('button', { name: 'Turn off hotspot' })).toBeInTheDocument();
   });
 });

@@ -6,7 +6,8 @@ import { useMeasure } from './context';
 import { download, mmss } from './format';
 import { BASE_LABEL, classText, isoLimits, zoneOf, zoneRows, ZONES, type Base } from './iso';
 import { ErrorNote, PageHeader } from './Shell';
-import { CLASS_NAMES, type LiveFrame, type LiveHandle, type MachineSetup, type Prediction, type Session } from './types';
+import { verdictOf } from './causes';
+import type { LiveFrame, LiveHandle, MachineSetup, Session } from './types';
 
 interface Form {
   pre: string;
@@ -39,14 +40,14 @@ export function Measure() {
 
   return (
     <>
-      <nav className="vz-crumb" aria-label="เส้นทาง">
-        <a href="#/">แดชบอร์ด</a>
+      <nav className="vz-crumb" aria-label="Breadcrumb">
+        <a href="#/">Dashboard</a>
         <span aria-hidden="true">/</span>
-        <span aria-current="page">วัดสัญญาณ</span>
+        <span aria-current="page">Measure</span>
       </nav>
       {measure.mode === 'mock' && (
         <p className="vz-note vz-note--info" role="note">
-          โหมดสาธิต: สัญญาณและผลทำนายเป็นข้อมูลจำลอง ไม่ได้อ่านจากเซนเซอร์
+          Demo mode: the signal and predictions are simulated. Nothing is read from the sensor.
         </p>
       )}
       {phase.name === 'setup' && <Setup onStart={(setup) => setPhase({ name: 'live', setup })} />}
@@ -71,7 +72,7 @@ function Setup({ onStart }: { onStart: (s: MachineSetup) => void }) {
 
   return (
     <>
-      <PageHeader title="เริ่มการวัดใหม่" subtitle="กรอกข้อมูลเครื่องจักรก่อนวัด ใช้เลือกเกณฑ์ ISO และวาดเส้นความถี่ของมอเตอร์" />
+      <PageHeader title="New measurement" subtitle="Enter the machine details first. They pick the ISO limits and draw the motor frequency lines." />
       <section className="vz-split">
         <form
           className="vz-card vz-grow vz-form"
@@ -84,7 +85,7 @@ function Setup({ onStart }: { onStart: (s: MachineSetup) => void }) {
           noValidate
         >
           <div className="vz-field">
-            <span>เครื่องที่เคยวัด (กดเพื่อดึงข้อมูลเดิม)</span>
+            <span>Machines measured before (tap to reuse their details)</span>
             {hist.error && <ErrorNote error={hist.error} retry={hist.reload} />}
             <div className="vz-chips">
               {(hist.data ?? []).map(({ machine: m }) => (
@@ -102,63 +103,63 @@ function Setup({ onStart }: { onStart: (s: MachineSetup) => void }) {
                 </button>
               ))}
               <button type="button" className="vz-chip" aria-pressed={f.pre === 'new'} onClick={() => setF({ ...EMPTY, pre: 'new' })}>
-                + เครื่องใหม่
+                + New machine
               </button>
             </div>
           </div>
 
           <fieldset className="vz-fieldset">
-            <legend>1. ข้อมูลเครื่องจักร</legend>
+            <legend>1. Machine</legend>
             <label>
-              ชื่อเครื่องจักร *<input value={f.name} onChange={set('name')} placeholder="เช่น มอเตอร์ปั๊มน้ำ 1" />
+              Machine name *<input value={f.name} onChange={set('name')} placeholder="e.g. Water pump motor 1" />
             </label>
             <label>
-              รหัสเครื่องจักร *<input value={f.id} onChange={set('id')} placeholder="เช่น MTR-C" />
+              Machine ID *<input value={f.id} onChange={set('id')} placeholder="e.g. MTR-C" />
             </label>
           </fieldset>
 
           <fieldset className="vz-fieldset">
-            <legend>2. ข้อมูลมอเตอร์</legend>
+            <legend>2. Motor</legend>
             <label>
-              กำลังมอเตอร์ (kW) *<input type="number" inputMode="decimal" min="0" step="any" value={f.kw} onChange={set('kw')} placeholder="เช่น 7.5" />
+              Motor power (kW) *<input type="number" inputMode="decimal" min="0" step="any" value={f.kw} onChange={set('kw')} placeholder="e.g. 7.5" />
             </label>
             <div className="vz-field">
-              <span id="vz-base">ประเภทฐาน *</span>
+              <span id="vz-base">Base type *</span>
               <div className="vz-seg" role="group" aria-labelledby="vz-base">
                 {(['rigid', 'flex'] as Base[]).map((b) => (
                   <button type="button" key={b} aria-pressed={f.base === b} onClick={() => setF((p) => ({ ...p, base: b }))}>
-                    {b === 'rigid' ? 'ฐานแข็ง (rigid)' : 'ฐานยืดหยุ่น (flexible)'}
+                    {b === 'rigid' ? 'Rigid base' : 'Flexible base'}
                   </button>
                 ))}
               </div>
             </div>
             <label>
-              รอบหมุน (rpm)<input type="number" inputMode="decimal" min="0" step="any" value={f.rpm} onChange={set('rpm')} placeholder="เช่น 895" />
+              Speed (rpm)<input type="number" inputMode="decimal" min="0" step="any" value={f.rpm} onChange={set('rpm')} placeholder="e.g. 895" />
             </label>
             <label>
-              ความถี่ไฟ / อินเวอร์เตอร์ (Hz)<input type="number" inputMode="decimal" min="0" step="any" value={f.hz} onChange={set('hz')} placeholder="เช่น 50" />
+              Supply / inverter frequency (Hz)<input type="number" inputMode="decimal" min="0" step="any" value={f.hz} onChange={set('hz')} placeholder="e.g. 50" />
             </label>
             <label>
-              เกณฑ์กำหนดเอง (mm/s)<input type="number" inputMode="decimal" min="0" step="any" value={f.custom} onChange={set('custom')} placeholder="ไม่ใส่ = ใช้ ISO" />
+              Custom limit (mm/s)<input type="number" inputMode="decimal" min="0" step="any" value={f.custom} onChange={set('custom')} placeholder="Blank = use ISO" />
             </label>
-            <p className="vz-hint">rpm ใช้วาดเส้น 1× และ 2× · ความถี่ไฟใช้วาดเส้น 2× supply · ไม่ใส่ก็วัดได้</p>
+            <p className="vz-hint">rpm draws the 1× and 2× lines · supply frequency draws the 2× supply line · you can measure without them</p>
           </fieldset>
 
           {err && (
             <p className="vz-note vz-note--bad" role="alert">
-              กรอกชื่อ รหัสเครื่อง และกำลังมอเตอร์ให้ครบก่อนเริ่มวัด
+              Enter the name, machine ID and motor power before starting
             </p>
           )}
           <div className="vz-row">
             <button type="submit" className="vz-btn vz-btn--primary">
-              เริ่มวัด
+              Start measuring
             </button>
-            <span className="vz-hint">วางเซ็นเซอร์นิ่ง 3 วินาทีแรกเพื่อปรับแกนตามแรงโน้มถ่วง</span>
+            <span className="vz-hint">Hold the sensor still for the first 3 seconds so it can level against gravity</span>
           </div>
         </form>
 
-        <aside className="vz-card vz-side-card" aria-label="เกณฑ์ที่จะใช้">
-          <h2>เกณฑ์ที่จะใช้</h2>
+        <aside className="vz-card vz-side-card" aria-label="Limits in use">
+          <h2>Limits in use</h2>
           <p>{classText(kw, f.base, custom)}</p>
           <ul className="vz-zones">
             {zoneRows(limits, custom).map((z) => (
@@ -169,44 +170,29 @@ function Setup({ onStart }: { onStart: (s: MachineSetup) => void }) {
               </li>
             ))}
           </ul>
-          <p className="vz-hint">MPU-6050 วัดได้ราว 10–200 Hz ผลโซนเป็นค่าเทียบอ้างอิง ไม่ใช่การรับรองตาม ISO 20816</p>
+          <p className="vz-hint">The MPU-6050 measures roughly 10–200 Hz. Zones are a reference, not an ISO 20816 certification.</p>
         </aside>
       </section>
     </>
   );
 }
 
-function PredCard({ title, pred, at }: { title: string; pred: Prediction | null; at: string }) {
-  if (!pred) {
-    return (
-      <div className="vz-card vz-pred">
-        <div className="vz-card__head">
-          <h3>{title}</h3>
-        </div>
-        <p className="vz-hint">ยังไม่มีผลทำนาย: อุปกรณ์ไม่มีไฟล์โมเดล หรือสัญญาณยังสั้นเกินไป (ค่า RMS และโซน ISO ยังใช้ได้ตามปกติ)</p>
-      </div>
-    );
-  }
+function DiagnosisSummary({ frame }: { frame: LiveFrame }) {
+  const v = verdictOf(frame.cnn, frame.xgb);
+  const text =
+    v.kind === 'agree' ? 'Both models agree' : v.kind === 'disagree' ? 'Models disagree' : v.kind === 'single' ? `Only ${v.from[0]}` : 'No prediction yet';
   return (
     <div className="vz-card vz-pred">
       <div className="vz-card__head">
-        <h3>{title}</h3>
-        <small>{at}</small>
+        <h3>Fault diagnosis</h3>
       </div>
       <p className="vz-pred__top">
-        <strong>{pred.label}</strong> <span>{Math.round(pred.confidence * 100)}% มั่นใจ</span>
+        <strong>{v.label ?? '—'}</strong> {v.label && <span>{Math.round(v.confidence * 100)}% confident</span>}
       </p>
-      <ul>
-        {[...CLASS_NAMES].sort((a, b) => pred.probs[b] - pred.probs[a]).map((c) => (
-          <li key={c}>
-            <span>{c}</span>
-            <span className="vz-bar" aria-hidden="true">
-              <i style={{ width: `${Math.round(pred.probs[c] * 100)}%` }} />
-            </span>
-            <b>{Math.round(pred.probs[c] * 100)}%</b>
-          </li>
-        ))}
-      </ul>
+      <p className="vz-hint">{text}</p>
+      <a className="vz-btn" href="#/diagnosis">
+        Open full diagnosis
+      </a>
     </div>
   );
 }
@@ -246,13 +232,13 @@ function Live({ setup, onSaved, onBack }: { setup: MachineSetup; onSaved: (s: Se
         <ErrorNote error={error} />
         <div className="vz-row">
           <button type="button" className="vz-btn" onClick={onBack}>
-            กลับไปกรอกข้อมูล
+            Back to setup
           </button>
         </div>
       </>
     );
   }
-  if (!frame) return <p role="status">กำลังปรับแกนตามแรงโน้มถ่วง วางเซ็นเซอร์ให้นิ่ง…</p>;
+  if (!frame) return <p role="status">Levelling the sensor against gravity. Hold it still…</p>;
 
   const limits = isoLimits(setup.kw, setup.base);
   const custom = setup.customLimit;
@@ -283,50 +269,49 @@ function Live({ setup, onSaved, onBack }: { setup: MachineSetup; onSaved: (s: Se
     ['X RMS', frame.rms.x.toFixed(2), 'mm/s'],
     ['Y RMS', frame.rms.y.toFixed(2), 'mm/s'],
     ['Z RMS', frame.rms.z.toFixed(2), 'mm/s'],
-    ['ต่ำสุด 20 วิ', frame.min20.toFixed(2), 'mm/s'],
-    ['เฉลี่ย 20 วิ', frame.mean20.toFixed(2), 'mm/s'],
-    ['สูงสุด 20 วิ', frame.max20.toFixed(2), 'mm/s'],
-    ['ความเร่งสูงสุด', frame.peakAccel.toFixed(1), 'm/s²'],
-    ['อ่านเซ็นเซอร์พลาด', frame.readErrorPct.toFixed(1), '%'],
+    ['Min, 20 s', frame.min20.toFixed(2), 'mm/s'],
+    ['Mean, 20 s', frame.mean20.toFixed(2), 'mm/s'],
+    ['Max, 20 s', frame.max20.toFixed(2), 'mm/s'],
+    ['Peak acceleration', frame.peakAccel.toFixed(1), 'm/s²'],
+    ['Sensor read errors', frame.readErrorPct.toFixed(1), '%'],
   ];
   const axes = (['x', 'y', 'z'] as AxisKey[]).map((k) => ({ k, n: k.toUpperCase() }));
   const strongest = (['x', 'y', 'z'] as AxisKey[]).reduce((a, b) => (frame.rms[a] >= frame.rms[b] ? a : b)).toUpperCase();
-  const cnnTime = new Date(frame.at).toLocaleTimeString('th-TH', { hour12: false, timeZone: 'Asia/Bangkok' });
 
   return (
     <>
       <header className="vz-head vz-head--live">
         <div>
           <h1>
-            {setup.name} {custom !== null ? <span className={`vz-pill ${over ? 'vz-pill--bad' : 'vz-pill--ok'}`}>{over ? 'เกินเกณฑ์' : 'ผ่าน'}</span> : <ZonePill zone={zone} />}{' '}
+            {setup.name} {custom !== null ? <span className={`vz-pill ${over ? 'vz-pill--bad' : 'vz-pill--ok'}`}>{over ? 'Over limit' : 'Pass'}</span> : <ZonePill zone={zone} />}{' '}
             <span className="vz-live">
-              <i className="vz-dot vz-dot--live" aria-hidden="true" /> {paused ? 'หยุดภาพ' : 'กำลังวัดสด'} · {mmss(frame.elapsedSec)}
+              <i className="vz-dot vz-dot--live" aria-hidden="true" /> {paused ? 'Frozen' : 'Measuring live'} · {mmss(frame.elapsedSec)}
             </span>
           </h1>
           <p>
-            {setup.id} · {setup.kw} kW · {BASE_LABEL[setup.base]} · {setup.rpm ?? '—'} rpm · ไฟ {setup.supplyHz ?? '—'} Hz
+            {setup.id} · {setup.kw} kW · {BASE_LABEL[setup.base]} · {setup.rpm ?? '—'} rpm · supply {setup.supplyHz ?? '—'} Hz
           </p>
         </div>
         <div className="vz-head__actions">
           <button type="button" className="vz-btn" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
-            {paused ? 'แสดงภาพต่อ' : 'หยุดภาพ'}
+            {paused ? 'Resume view' : 'Freeze view'}
           </button>
           <button type="button" className="vz-btn" onClick={savePicture}>
-            บันทึกภาพ
+            Save picture
           </button>
           <button type="button" className="vz-btn vz-btn--primary" onClick={() => void finish()} disabled={saving}>
-            จบและบันทึกผล
+            Finish and save
           </button>
         </div>
       </header>
 
       <section className="vz-split vz-split--3">
         <div className="vz-card vz-grow">
-          <h2>ระดับการสั่นอ้างอิง (แกนที่แรงสุด: {strongest})</h2>
+          <h2>Reference vibration level (strongest axis: {strongest})</h2>
           <div className="vz-level">
             <div>
-              <strong style={{ color: custom !== null ? undefined : zoneInfo.ink }}>{custom !== null ? (over ? 'เกินเกณฑ์' : 'ผ่านเกณฑ์') : `Zone ${zone}`}</strong>
-              <span>{custom !== null ? `เกณฑ์กำหนดเอง ${custom} mm/s` : zoneInfo.hint}</span>
+              <strong style={{ color: custom !== null ? undefined : zoneInfo.ink }}>{custom !== null ? (over ? 'Over limit' : 'Within limit') : `Zone ${zone}`}</strong>
+              <span>{custom !== null ? `Custom limit ${custom} mm/s` : zoneInfo.hint}</span>
             </div>
             <div>
               <b>{frame.level.toFixed(2)}</b> <small>mm/s RMS</small>
@@ -334,18 +319,17 @@ function Live({ setup, onSaved, onBack }: { setup: MachineSetup; onSaved: (s: Se
           </div>
           <ZoneBar value={frame.level} limits={limits} />
           <p className="vz-hint">
-            RMS 1 วิ ช่วง 10–200 Hz · เครื่อง {setup.kw > 15 ? '15–300 kW' : '≤15 kW'} {BASE_LABEL[setup.base]} ({limits.join(' / ')} mm/s) · ค่าเทียบอ้างอิง ไม่ใช่ผลรับรองตาม ISO
+            1 s RMS over 10–200 Hz · {setup.kw > 15 ? '15–300 kW' : '≤15 kW'} machine, {BASE_LABEL[setup.base]} ({limits.join(' / ')} mm/s) · reference only, not an ISO certification
           </p>
         </div>
-        <PredCard title="ผลทำนาย · 1D-CNN" pred={frame.cnn} at={cnnTime} />
-        <PredCard title="ผลทำนาย · XGBoost" pred={frame.xgb} at={cnnTime} />
+        <DiagnosisSummary frame={frame} />
       </section>
 
       <p className={`vz-note ${frame.clipping || frame.readErrorPct > 2 ? 'vz-note--bad' : 'vz-note--info'}`} role="status">
-        {frame.clipping ? 'สัญญาณชนขีดจำกัด (clipping ±2 g)' : frame.readErrorPct > 2 ? 'อ่านเซ็นเซอร์พลาดบ่อย ตรวจสายและการเชื่อมต่อ' : `เซ็นเซอร์ปกติ (0x68) · อ่านพลาด ${frame.readErrorPct.toFixed(1)}% · ไม่มี clipping (±2 g)`}
+        {frame.clipping ? 'Signal is clipping at the ±2 g limit' : frame.readErrorPct > 2 ? 'Frequent sensor read errors. Check the wiring and connection.' : `Sensor OK (0x68) · read errors ${frame.readErrorPct.toFixed(1)}% · no clipping (±2 g)`}
       </p>
 
-      <section className="vz-grid vz-grid--stats" aria-label="ค่าสถิติ">
+      <section className="vz-grid vz-grid--stats" aria-label="Statistics">
         {stats.map(([l, v, u]) => (
           <div className="vz-card vz-stat" key={l}>
             <span>{l}</span>
@@ -359,18 +343,18 @@ function Live({ setup, onSaved, onBack }: { setup: MachineSetup; onSaved: (s: Se
       <section className="vz-card" ref={chartRef}>
         <div className="vz-card__head">
           <div>
-            <h2>ความเร็วการสั่น (mm/s)</h2>
-            <p>3 วินาทีล่าสุด · แกนปรับตามแรงโน้มถ่วงแล้ว</p>
+            <h2>Vibration velocity (mm/s)</h2>
+            <p>Last 3 seconds · axes levelled against gravity</p>
           </div>
-          <div className="vz-seg vz-seg--axes" role="group" aria-label="เลือกแกนที่แสดง">
+          <div className="vz-seg vz-seg--axes" role="group" aria-label="Axes shown">
             {axes.map(({ k, n }) => (
               <button type="button" key={k} aria-pressed={shown[k]} onClick={() => setShown((p) => ({ ...p, [k]: !p[k] }))}>
-                <i style={{ background: AXIS_COLOR[k] }} aria-hidden="true" /> แกน {n}
+                <i style={{ background: AXIS_COLOR[k] }} aria-hidden="true" /> Axis {n}
               </button>
             ))}
           </div>
         </div>
-        {paused && <p className="vz-hint">หยุดภาพไว้ เซ็นเซอร์ยังวัดต่อเบื้องหลัง</p>}
+        {paused && <p className="vz-hint">The view is frozen. The sensor keeps measuring in the background.</p>}
         <WaveformChart frame={frame} shown={shown} />
       </section>
 
@@ -378,18 +362,18 @@ function Live({ setup, onSaved, onBack }: { setup: MachineSetup; onSaved: (s: Se
         <div className="vz-card vz-grow">
           <div className="vz-card__head">
             <div>
-              <h2>สเปกตรัม (mm/s)</h2>
-              <p>เส้นประคือความถี่ของมอเตอร์ที่กรอกไว้</p>
+              <h2>Spectrum (mm/s)</h2>
+              <p>Dashed lines are the motor frequencies you entered</p>
             </div>
           </div>
           <SpectrumChart frame={frame} shown={shown} peaks={frame.peaks} />
         </div>
         <div className="vz-card vz-side-card">
-          <h2>การสั่นที่ความถี่มอเตอร์</h2>
+          <h2>Vibration at motor frequencies</h2>
           <table className="vz-table vz-table--compact">
             <thead>
               <tr>
-                <th scope="col">ความถี่</th>
+                <th scope="col">Frequency</th>
                 <th scope="col">Hz</th>
                 <th scope="col">X</th>
                 <th scope="col">Y</th>
@@ -410,8 +394,8 @@ function Live({ setup, onSaved, onBack }: { setup: MachineSetup; onSaved: (s: Se
           </table>
           <p className="vz-hint">
             {frame.cnn?.label === 'Unbalance'
-              ? 'ยอดเด่นที่ 1× และโตขึ้นเมื่อเพิ่มน้ำหนัก มักเป็นอาการ unbalance · ยอดที่ 2× supply คือการสั่นทางไฟฟ้าตามปกติของมอเตอร์'
-              : 'เทียบยอดที่ 1×, 2× และ 2× supply กับค่าปกติของเครื่องนี้เพื่อดูว่ามีความถี่ใดโตผิดปกติ'}
+              ? 'A dominant 1× peak that grows with added weight is typical of unbalance. The 2× supply peak is normal electrical vibration of the motor.'
+              : 'Compare the 1×, 2× and 2× supply peaks with this machine’s normal values to see whether any frequency has grown.'}
           </p>
         </div>
       </section>
@@ -423,16 +407,16 @@ function Saved({ setup, session, onAgain }: { setup: MachineSetup; session: Sess
   const zone = zoneOf(session.rms, isoLimits(setup.kw, setup.base));
   return (
     <section className="vz-card vz-saved" role="status">
-      <h1>บันทึกผลการวัดแล้ว</h1>
+      <h1>Measurement saved</h1>
       <p>
-        {setup.name} ({setup.id}) · Zone {zone} · {session.rms.toFixed(2)} mm/s{session.cnn ? ` · ผลทำนาย ${session.cnn.label} ${Math.round(session.cnn.confidence * 100)}%` : ''} · วัดนาน {mmss(session.durationSec)}
+        {setup.name} ({setup.id}) · Zone {zone} · {session.rms.toFixed(2)} mm/s{session.cnn ? ` · predicted ${session.cnn.label} ${Math.round(session.cnn.confidence * 100)}%` : ''} · measured for {mmss(session.durationSec)}
       </p>
       <div className="vz-row">
         <a className="vz-btn vz-btn--primary" href="#/history">
-          ดูประวัติของเครื่องนี้
+          View this machine’s history
         </a>
         <button type="button" className="vz-btn" onClick={onAgain}>
-          วัดเครื่องอื่น
+          Measure another machine
         </button>
       </div>
     </section>

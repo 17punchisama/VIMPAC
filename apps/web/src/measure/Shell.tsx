@@ -6,7 +6,7 @@ import { ApiError } from '../api/client';
 import { NOT_AVAILABLE_CODE } from './api';
 import { useMeasure } from './context';
 
-type Icon = 'grid' | 'pulse' | 'clock' | 'wifi' | 'gear' | 'flask';
+type Icon = 'grid' | 'pulse' | 'clock' | 'wifi' | 'gear' | 'flask' | 'scan';
 
 const PATHS: Record<Icon, ReactNode> = {
   grid: (
@@ -32,6 +32,12 @@ const PATHS: Record<Icon, ReactNode> = {
     </>
   ),
   flask: <path d="M9 3h6M10 3v6l-5 9a2 2 0 002 3h10a2 2 0 002-3l-5-9V3" />,
+  scan: (
+    <>
+      <path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
 };
 
 export function Icon({ name, size = 20 }: { name: Icon; size?: number }) {
@@ -78,38 +84,35 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
           <div className="vz-user">
             <span className="vz-avatar" aria-hidden="true">{profile.data?.initials ?? '··'}</span>
             <div>
-              <strong>{profile.data?.displayName ?? 'กำลังโหลด…'}</strong>
-              <small>{admin ? 'Super admin' : 'ผู้ใช้ทั่วไป'}</small>
+              <strong>{profile.data?.displayName ?? 'Loading…'}</strong>
+              <small>{admin ? 'Super admin' : 'User'}</small>
             </div>
             <button type="button" className="vz-link" onClick={() => void logout()}>
-              ออกจากระบบ
+              Sign out
             </button>
           </div>
 
           <div>
-            <p className="vz-nav__title">เมนูหลัก</p>
-            <nav className="vz-nav" aria-label="เมนูหลัก">
-              <NavLink href="#/" icon="grid" current={name === 'home'}>แดชบอร์ด</NavLink>
-              <NavLink href="#/measure" icon="pulse" current={name === 'measure'}>วัดสัญญาณ &amp; ISO</NavLink>
-              <NavLink href="#/history" icon="clock" current={name === 'history'}>ประวัติการวัด</NavLink>
+            <p className="vz-nav__title">Main</p>
+            <nav className="vz-nav" aria-label="Main">
+              <NavLink href="#/" icon="grid" current={name === 'home'}>Dashboard</NavLink>
+              <NavLink href="#/measure" icon="pulse" current={name === 'measure'}>Measure &amp; ISO</NavLink>
+              <NavLink href="#/diagnosis" icon="scan" current={name === 'diagnosis'}>Fault diagnosis</NavLink>
+              <NavLink href="#/history" icon="clock" current={name === 'history'}>Measurement history</NavLink>
               {admin && (
-                <NavLink href="#/collect" icon="flask" current={name === 'collect'}>เก็บข้อมูลฝึกโมเดล</NavLink>
+                <NavLink href="#/collect" icon="flask" current={name === 'collect'}>Collect training data</NavLink>
               )}
             </nav>
           </div>
           <div>
-            <p className="vz-nav__title">ระบบ</p>
-            <nav className="vz-nav" aria-label="ระบบ">
-              <NavLink href="#/network" icon="wifi" current={name === 'network'}>เครือข่าย</NavLink>
+            <p className="vz-nav__title">System</p>
+            <nav className="vz-nav" aria-label="System">
+              <NavLink href="#/network" icon="wifi" current={name === 'network'}>Network</NavLink>
               <span className="vz-nav__item vz-nav__item--off" aria-disabled="true">
                 <Icon name="gear" />
-                <span>ตั้งค่า</span>
-                <small>เร็ว ๆ นี้</small>
+                <span>Settings</span>
+                <small>Soon</small>
               </span>
-              <a className="vz-nav__item" href="#/devices">
-                <Icon name="grid" />
-                <span>ตรวจจับความผิดปกติ (เดิม)</span>
-              </a>
             </nav>
           </div>
 
@@ -124,7 +127,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
                 <small>Wi-Fi {card.data.wifi} · {card.data.ip}</small>
               </>
             ) : (
-              <small>{card.error ? 'ติดต่ออุปกรณ์ไม่ได้' : 'กำลังโหลด…'}</small>
+              <small>{card.error ? 'Cannot reach the device' : 'Loading…'}</small>
             )}
           </div>
         </aside>
@@ -141,14 +144,14 @@ export function ErrorNote({ error, retry }: { error: ApiError; retry?: () => voi
     <div className={`vz-note ${missing ? 'vz-note--info' : 'vz-note--bad'}`} role={missing ? 'status' : 'alert'}>
       <span>
         {missing
-          ? 'ส่วนนี้ยังไม่มีข้อมูลจากอุปกรณ์ (API ยังไม่รองรับ) หน้าจอจะแสดงเมื่อ API พร้อม'
+          ? 'The device has no data for this section yet (the API does not support it). It will appear once the API is ready.'
           : error.kind === 'network'
-            ? 'ติดต่ออุปกรณ์ไม่ได้'
+            ? 'Cannot reach the device'
             : error.message}
       </span>
       {retry && !missing && (
         <button type="button" className="vz-btn" onClick={retry}>
-          ลองใหม่
+          Retry
         </button>
       )}
     </div>

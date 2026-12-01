@@ -95,7 +95,7 @@ describe('real measure client', () => {
       }),
     );
     const n = await realMeasureApi.network();
-    expect(n).toMatchObject({ ssid: 'Plant', signal: 'สัญญาณ 71%', ip: '192.168.1.7', host: 'vimpac.local' });
+    expect(n).toMatchObject({ ssid: 'Plant', signal: 'Signal 71%', ip: '192.168.1.7', host: 'vimpac.local' });
     expect(n.hotspot).toEqual({ ssid: 'VIMPAC', on: false, ip: '10.42.0.1' });
     await realMeasureApi.connectSaved('Plant');
     await realMeasureApi.setHotspot(true);

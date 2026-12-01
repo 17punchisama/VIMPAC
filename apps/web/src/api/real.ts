@@ -24,11 +24,11 @@ export async function request<T>(method: string, path: string, body?: unknown): 
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError('network', 0, 'ติดต่ออุปกรณ์ไม่ได้');
+    throw new ApiError('network', 0, 'Cannot reach the device');
   }
   if (!res.ok) {
     let code: string | undefined;
-    let message = `คำขอล้มเหลว (${res.status})`;
+    let message = `Request failed (${res.status})`;
     try {
       const j = (await res.json()) as { code?: string; message?: string };
       code = j.code;
@@ -74,15 +74,15 @@ export const realApi: ApiClient = {
     try {
       res = await fetch(`${BASE}/machines/${id}/anomaly/events/${eventId}/raw`, { credentials: 'same-origin' });
     } catch {
-      throw new ApiError('network', 0, 'ติดต่ออุปกรณ์ไม่ได้');
+      throw new ApiError('network', 0, 'Cannot reach the device');
     }
     if (!res.ok) {
       const msg =
         res.status === 403
           ? FORBIDDEN_ORIGIN_TEXT
           : res.status === 404
-            ? 'เหตุการณ์นี้ไม่มีข้อมูล raw'
-            : `ดาวน์โหลดไม่สำเร็จ (${res.status})`;
+            ? 'This event has no raw data'
+            : `Download failed (${res.status})`;
       throw new ApiError('http', res.status, msg);
     }
     return {

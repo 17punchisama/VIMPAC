@@ -262,3 +262,30 @@ td.vz-delta { display: table-cell; font-size: 13px; }
 .vz-saved-list li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); font-size: 14px; flex-wrap: wrap; }
 .vz-saved-list li > :first-child { flex: 1 1 160px; }
 .vz-saved-list li > :nth-child(2) { flex: 1 1 140px; font-size: 13px; color: var(--ink-3); }
+
+/* Fault diagnosis: verdict banner, model panels, stability strip. Text and glyphs carry the status; colour only reinforces. */
+.vz-verdict { display: flex; gap: 16px; align-items: center; padding: 18px 20px; border-radius: 14px; border: 1px solid var(--line-2); background: #fff; }
+.vz-verdict h2 { font-size: 26px; line-height: 1.2; margin: 2px 0 6px; }
+.vz-verdict p { font-size: 13px; color: var(--ink-2); }
+.vz-verdict .vz-verdict__kicker { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-3); }
+.vz-verdict__mark { flex: none; width: 52px; height: 52px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 700; background: #eef1f6; color: var(--ink-2); }
+.vz-verdict--agree { border-color: #9fd3ae; background: #f1faf3; }
+.vz-verdict--agree .vz-verdict__mark { background: #d4efdc; color: var(--ok-ink); }
+.vz-verdict--disagree { border-color: #e6c667; background: var(--gold-tint); }
+.vz-verdict--disagree .vz-verdict__mark { background: #f3de9c; color: var(--gold-ink); }
+.vz-verdict--single { border-color: #b9c8f5; background: #f2f5ff; }
+.vz-verdict--single .vz-verdict__mark { background: var(--blue-tint); color: var(--blue-ink); }
+.vz-model h3 { font-size: 16px; }
+.vz-model .vz-card__head p { font-size: 12px; color: var(--ink-3); }
+.vz-pred li.is-top { font-weight: 700; }
+.vz-pred li.is-top .vz-bar i { background: var(--navy); }
+.vz-checks { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.vz-strip { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 4px 12px; align-items: center; margin-top: 10px; }
+.vz-strip b { font-size: 13px; }
+.vz-strip small { grid-column: 2; font-size: 12px; color: var(--ink-3); }
+.vz-strip ol { list-style: none; margin: 0; padding: 0; display: flex; gap: 3px; flex-wrap: wrap; }
+.vz-cell { width: 22px; height: 28px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; background: #eef1f6; color: var(--ink-3); border: 1px solid transparent; }
+.vz-cell--N { background: #e3f4e8; color: #1e6b35; border-color: #b5dec2; }
+.vz-cell--U { background: #0f1b33; color: #fff; }
+.vz-cell--L { background: #fbf3d9; color: #5c4400; border-color: #e6c667; }
+.vz-cell--O { background: #e7edff; color: #1f4fd8; border-color: #b9c8f5; }

@@ -174,8 +174,8 @@ describe('mock machine and baseline behaviour', () => {
 
   it('adds a machine by name only', async () => {
     const { api } = await loggedIn();
-    const m = await api.createMachine('เครื่อง E');
-    expect(m).toMatchObject({ name: 'เครื่อง E', state: 'no_data', active: false });
+    const m = await api.createMachine('Machine E');
+    expect(m).toMatchObject({ name: 'Machine E', state: 'no_data', active: false });
     expect((await api.machineSummary()).total).toBe(5);
   });
 
