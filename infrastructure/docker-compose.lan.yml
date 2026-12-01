@@ -1,0 +1,23 @@
+# LAN / hotspot mode: the dashboard is reached at http://vimpac.local (or http://10.42.0.1 on the Pi's own hotspot)
+# with NO domain, NO Cloudflare account and NO tunnel. Use ONLY through scripts/lan.sh (make lan-up).
+# See docs/decisions/0009-lan-hotspot-mode.md for the security trade-off (plain HTTP, cookie without Secure).
+#
+# What it changes on top of docker-compose.yml:
+#  - publishes port 80 on all interfaces (home/factory Wi-Fi and the Pi hotspot) instead of 127.0.0.1:8000
+#  - allows the origins that browsers use for those links (ADR 0004 exact match, no wildcard)
+#  - VIMPAC_COOKIE_SECURE=false, because the session cookie cannot be sent over plain http with Secure set
+#  - moves the named cloudflared service behind a profile that is never enabled here
+#  - adds the host i2c group so uid 10001 can open /dev/i2c-1 (I2C_GID in .env, set by infrastructure/host/setup-pi.sh)
+services:
+  cloudflared:
+    profiles: ["named-tunnel"]
+
+  app:
+    ports: !override
+      - "80:8000"
+    environment:
+      # More origins (for example the router-assigned IP) go in .env as VIMPAC_LAN_ORIGINS, comma separated.
+      - VIMPAC_ALLOWED_ORIGINS=${VIMPAC_LAN_ORIGINS:-http://vimpac.local,http://10.42.0.1}
+      - VIMPAC_COOKIE_SECURE=false
+    group_add:
+      - "${I2C_GID:?set I2C_GID in .env (getent group i2c); infrastructure/host/setup-pi.sh does it}"
