@@ -51,7 +51,7 @@ bash scripts/lan.sh status
 `restart: unless-stopped` + Docker ที่เปิดตอนบูต = ทุกครั้งที่เสียบปลั๊ก แอปขึ้นเอง ไม่ต้องมี service เพิ่ม
 
 **บทบาท (role):** ผู้ใช้คนแรกที่สร้างเป็น `super_admin` คนถัด ๆ ไปเป็น `user` ถ้าไม่ระบุ `--role`
-`super_admin` ทำได้: เก็บข้อมูลฝึกโมเดล, สแกน/เปลี่ยน Wi-Fi, เปิด-ปิด hotspot, ดูรายชื่อ Wi-Fi ที่บันทึกไว้
+`super_admin` ทำได้: เก็บข้อมูลฝึกโมเดล, สแกน/เปลี่ยน Wi-Fi, เปิด-ปิด hotspot, ดูรายชื่อ Wi-Fi ที่บันทึกไว้, จัดการผู้ใช้ และดู Activity log (เมนู Settings)
 `user` ทำได้: วัดสด, บันทึกผล, ดูประวัติ ดูสถานะเครือข่าย  เปลี่ยนบทบาท: `bash scripts/lan.sh manage set-role <ชื่อ> <user|super_admin>`
 
 ### 6. เก็บค่า Wi-Fi ของที่ที่จะใช้งาน
@@ -79,12 +79,28 @@ sudo reboot
 ถ้า `vimpac.local` เปิดไม่ได้บนเครื่องใดเครื่องหนึ่ง (Android บางรุ่นบน Wi-Fi ปกติ) ใช้ IP แทน: ดูจากหน้าแอดมินของเราเตอร์ หรือ `ssh` เข้า Pi แล้ว `hostname -I`
 และเพิ่ม origin นั้นใน `.env`: `VIMPAC_LAN_ORIGINS=http://vimpac.local,http://10.42.0.1,http://192.168.1.50` แล้ว `bash scripts/lan.sh up`
 
+## ตั้งชื่อ hotspot ให้เป็น `Vimpac`
+ถ้า Pi ยังปล่อย hotspot ชื่อ `Pi5-Control` แปลว่าโปรไฟล์ของระบบเก่ายัง autoconnect อยู่ ส่วนหน้าเว็บควบคุมเฉพาะโปรไฟล์ `VIMPAC-Hotspot`
+ทำบน Pi ผ่านจอ-คีย์บอร์ด หรือ SSH ที่ **ไม่ได้** วิ่งผ่าน hotspot (คำสั่งอาจตัดการเชื่อมต่อ):
+```bash
+nmcli -f NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY,ACTIVE connection show   # ดูว่ามีโปรไฟล์อะไร
+sudo bash infrastructure/host/setup-pi.sh                                    # สร้าง VIMPAC-Hotspot ถ้ายังไม่มี (กด Enter ตรงชื่อ = Vimpac)
+sudo nmcli connection modify VIMPAC-Hotspot 802-11-wireless.ssid Vimpac      # ถ้ามีโปรไฟล์อยู่แล้วแต่ชื่ออื่น
+sudo nmcli connection modify Pi5-Control connection.autoconnect no           # ปิด hotspot เก่าไม่ให้ขึ้นเอง (ยังไม่ลบ)
+sudo reboot
+```
+ชื่อ SSID แยกตัวพิมพ์เล็ก-ใหญ่ หลังรีบูต ถ้า Pi ไม่เจอ Wi-Fi ที่จำไว้ จะปล่อย `Vimpac` (รหัสคือรหัสของโปรไฟล์ `VIMPAC-Hotspot`)
+
+## ผู้ใช้และหน้า Settings
+เมนู **Settings**: ทุกคนเปลี่ยนรหัสผ่านตัวเองและดูข้อมูลเครื่องได้ `super_admin` เพิ่ม/ลบผู้ใช้ เปลี่ยนบทบาท ตั้งรหัสใหม่ให้คนอื่น และดู Activity log ได้
+ผู้ใช้ `super_admin` คนแรกยังต้องสร้างด้วย `bash scripts/lan.sh create-user <ชื่อ>`
+
 ## เก็บข้อมูลฝึกโมเดล
 1. เข้าเว็บ → เมนู **Collect training data**
 2. เลือกป้ายและระยะเวลา (5–600 วินาที) กด **Start** ตอน **มอเตอร์ยังปิด** และเซ็นเซอร์ติดแน่นนิ่ง (ระบบปรับแกนตามแรงโน้มถ่วง ~3 วินาที)
 3. เปิดมอเตอร์ให้คงที่ แล้วกด **Record**
 4. ครบเวลา ระบบตรวจคุณภาพ (อ่านพลาด/ข้อมูลขาดเกินเกณฑ์ = ไม่บันทึกไฟล์) แล้วเพิ่มลงไฟล์ CSV
-5. ติ๊ก **Record sensor noise** = บันทึกตอนเครื่องดับ (อย่างน้อย 20 วินาที) เพื่อสร้างโปรไฟล์ลดสัญญาณรบกวน (ไม่สร้าง CSV) ทำครั้งเดียวหลังติดเซ็นเซอร์ ก่อนเก็บข้อมูลจริง
+5. เลือกป้าย **NOISE** = บันทึกตอนเครื่องดับ (อย่างน้อย 20 วินาที) เพื่อสร้างโปรไฟล์ลดสัญญาณรบกวน (ไม่สร้าง CSV) ทำครั้งเดียวหลังติดเซ็นเซอร์ ก่อนเก็บข้อมูลจริง
    โปรไฟล์นี้ใช้กับการเก็บข้อมูลและการวัดสดอัตโนมัติ
 6. ปุ่ม **Download all (.zip)** ได้ CSV ทุกไฟล์ + `.meta.jsonl` (rate จริง, coverage, RMS) นำไปใช้กับ `prototype/train_all.py` ต่อ
 

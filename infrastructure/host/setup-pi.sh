@@ -77,8 +77,8 @@ ssid="${HOTSPOT_SSID:-}"
 if nmcli -t -f NAME connection show | grep -qx "$HOTSPOT_CON"; then
   echo "$HOTSPOT_CON already exists: kept as is (delete it with 'nmcli connection delete $HOTSPOT_CON' to recreate)"
 else
-  [ -n "$ssid" ] || read -r -p "Hotspot name (SSID, 1-32 chars) [VIMPAC]: " ssid
-  ssid=${ssid:-VIMPAC}
+  [ -n "$ssid" ] || read -r -p "Hotspot name (SSID, 1-32 chars) [Vimpac]: " ssid
+  ssid=${ssid:-Vimpac}
   [[ ${#ssid} -le 32 && "$ssid" != *[[:cntrl:]]* && "$ssid" != *"$bs"* ]] || die "invalid SSID (no control characters or backslash)"
   pass="${HOTSPOT_PASSWORD:-}"
   if [ -z "$pass" ]; then

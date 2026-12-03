@@ -76,7 +76,7 @@ paths:
   /users:
     get:
       tags: [users]
-      summary: List users
+      summary: List users (super_admin only)
       responses:
         '200':
           description: OK
@@ -85,9 +85,10 @@ paths:
               schema:
                 type: array
                 items: {$ref: '#/components/schemas/User'}
+        '403': {$ref: '#/components/responses/Error'}
     post:
       tags: [users]
-      summary: Create user (audited). 409 if the username already exists.
+      summary: Create user (super_admin only, audited). 409 if the username already exists.
       requestBody:
         required: true
         content:
@@ -104,13 +105,109 @@ paths:
   /users/{userId}:
     delete:
       tags: [users]
-      summary: Delete user (audited). 409 if it is the last remaining user (no recovery path otherwise).
+      summary: |
+        Delete user (super_admin only, audited). 409 `last_user` if it is the last remaining user,
+        409 `own_account` if it is the caller.
       parameters:
         - {name: userId, in: path, required: true, schema: {type: integer}}
       responses:
         '204': {description: Deleted (the user's sessions end)}
+        '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
+  /users/{userId}/role:
+    put:
+      tags: [users]
+      summary: Change a user's role (super_admin only, audited). 409 `own_account` for the caller's own role.
+      parameters:
+        - {name: userId, in: path, required: true, schema: {type: integer}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [role]
+              properties:
+                role: {type: string, enum: [user, super_admin]}
+      responses:
+        '200':
+          description: Updated user
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /users/{userId}/password:
+    put:
+      tags: [users]
+      summary: |
+        Reset another user's password (super_admin only, audited without the password). Ends that user's sessions and
+        clears the login wait. 409 `own_account` for the caller (use /auth/password).
+      parameters:
+        - {name: userId, in: path, required: true, schema: {type: integer}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [password]
+              properties:
+                password: {type: string, writeOnly: true, minLength: 10, maxLength: 128}
+      responses:
+        '204': {description: Password changed}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /auth/password:
+    put:
+      tags: [auth]
+      summary: |
+        Change the caller's own password (audited, shares the login rate limit). The current password must match
+        (403 `wrong_password`). Every other session of the caller ends; the calling session stays signed in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [current_password, new_password]
+              properties:
+                current_password: {type: string, writeOnly: true, minLength: 1, maxLength: 256}
+                new_password: {type: string, writeOnly: true, minLength: 10, maxLength: 128}
+      responses:
+        '204': {description: Password changed}
+        '403': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+  /audit:
+    get:
+      tags: [users]
+      summary: Latest audit log entries, newest first (super_admin only)
+      parameters:
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: {type: integer}
+                    at: {type: string, format: date-time}
+                    time_synced: {type: boolean}
+                    username: {type: [string, 'null'], description: 'null: operator CLI, unknown or deleted user'}
+                    action: {type: string}
+                    target: {type: [string, 'null']}
+                    detail: {type: [string, 'null']}
+        '403': {$ref: '#/components/responses/Error'}
   /machines:
     get:
       tags: [machines]
@@ -913,12 +1010,13 @@ components:
       properties:
         username: {type: string, pattern: '^[A-Za-z0-9._-]{3,32}$', description: "3-32 characters of A-Z a-z 0-9 . _ - ; stored lower-case, unique"}
         password: {type: string, writeOnly: true, minLength: 10, maxLength: 128, description: "stored only as an argon2id hash"}
+        role: {type: string, enum: [user, super_admin], default: user}
     User:
       type: object
       properties:
         id: {type: integer}
         username: {type: string}
-        role: {type: string, enum: [user, super_admin], description: 'super_admin: recording, Wi-Fi and hotspot control. Users made via POST /users are `user`; the owner sets roles with python -m app.manage'}
+        role: {type: string, enum: [user, super_admin], description: 'super_admin: recording, Wi-Fi and hotspot control, user management and the audit log'}
         created_at: {type: string, format: date-time}
     CreateMachineRequest:
       type: object

@@ -54,8 +54,20 @@ def rehash_password(conn: sqlite3.Connection, user_id: int, old_hash: str, new_h
     )
 
 
+def count_super_admins(conn: sqlite3.Connection) -> int:
+    return int(conn.execute("SELECT COUNT(*) FROM users WHERE role = 'super_admin'").fetchone()[0])
+
+
+def set_role(conn: sqlite3.Connection, user_id: int, role: str) -> None:
+    conn.execute("UPDATE users SET role = ? WHERE id = ?", (role, user_id))
+
+
 def delete_user_sessions(conn: sqlite3.Connection, user_id: int) -> int:
     return conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,)).rowcount
+
+
+def delete_other_sessions(conn: sqlite3.Connection, user_id: int, keep_id_hash: str) -> int:
+    return conn.execute("DELETE FROM sessions WHERE user_id = ? AND id_hash != ?", (user_id, keep_id_hash)).rowcount
 
 
 def create_session(conn: sqlite3.Connection, id_hash: str, user_id: int, ttl_seconds: int) -> None:

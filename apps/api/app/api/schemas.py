@@ -21,9 +21,37 @@ class LoginRequest(_Strict):
     password: Annotated[str, Field(min_length=1, max_length=256, repr=False)]
 
 
+NewPassword = Annotated[str, Field(min_length=10, max_length=128, repr=False)]
+Role = Literal["user", "super_admin"]
+
+
 class CreateUserRequest(_Strict):
     username: Username
-    password: Annotated[str, Field(min_length=10, max_length=128, repr=False)]
+    password: NewPassword
+    role: Role = "user"
+
+
+class SetRoleRequest(_Strict):
+    role: Role
+
+
+class ResetPasswordRequest(_Strict):
+    password: NewPassword
+
+
+class ChangePasswordRequest(_Strict):
+    current_password: Annotated[str, Field(min_length=1, max_length=256, repr=False)]
+    new_password: NewPassword
+
+
+class AuditEntry(BaseModel):
+    id: int
+    at: str
+    time_synced: bool
+    username: str | None
+    action: str
+    target: str | None
+    detail: str | None
 
 
 class User(BaseModel):

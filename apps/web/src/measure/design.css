@@ -40,7 +40,7 @@
   display: flex; flex-wrap: wrap; min-height: 960px;
 }
 .vz-side {
-  flex: 1 1 230px; max-width: 256px; border-right: 1px solid var(--line); padding: 22px 16px;
+  flex: 1 0 272px; max-width: 288px; border-right: 1px solid var(--line); padding: 22px 16px;
   display: flex; flex-direction: column; gap: 20px; background: var(--surface);
 }
 .vz-main {
@@ -50,7 +50,7 @@
 @media (max-width: 800px) {
   .vz { padding: 0; }
   .vz-frame { border-radius: 0; }
-  .vz-side { max-width: none; flex-basis: 100%; border-right: 0; border-bottom: 1px solid var(--line); gap: 12px; }
+  .vz-side { max-width: none; flex: 1 1 100%; border-right: 0; border-bottom: 1px solid var(--line); gap: 12px; }
   .vz-main { padding: 16px; }
   .vz-device { margin-top: 0; }
 }
@@ -68,11 +68,9 @@
 .vz-nav__title { font-size: 12px; color: var(--ink-3); padding: 0 12px 6px; }
 .vz-nav { display: flex; flex-direction: column; gap: 2px; }
 .vz-nav__item { min-height: var(--tap); display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: 10px; color: var(--ink-2); }
-.vz-nav__item > span { flex: 1; }
+.vz-nav__item > span { flex: 1; white-space: nowrap; }
 .vz-nav__item:hover { background: #f6f7fa; }
 .vz-nav__item[aria-current='page'] { background: #f1f3f7; color: var(--navy); font-weight: 600; box-shadow: inset 3px 0 0 var(--navy); }
-.vz-nav__item--off { color: var(--ink-3); cursor: not-allowed; }
-.vz-nav__item--off small { font-size: 11px; }
 .vz-device { margin-top: auto; border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
 .vz-device strong { font-size: 13px; }
 .vz-device small { font-size: 12px; color: var(--ink-3); }
@@ -256,6 +254,13 @@ td.vz-delta { display: table-cell; font-size: 13px; }
 .vz-progress > div { display: flex; justify-content: space-between; }
 .vz-progress progress { width: 100%; height: 8px; accent-color: var(--blue); }
 .vz-help { margin: 0; padding-left: 1.2em; font-size: 13px; color: var(--ink-2); line-height: 1.7; }
+
+/* settings */
+.vz-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; margin: 0; font-size: 14px; }
+.vz-facts dt { color: var(--ink-3); }
+.vz-facts dd { margin: 0; word-break: break-word; }
+.vz-table select { min-height: var(--tap); padding: 0 10px; border: 1px solid var(--line-2); border-radius: 10px; background: #fff; color: var(--navy); }
+.vz-inline { padding: 18px 22px; }
 
 /* network */
 .vz-saved-list { list-style: none; padding: 0; margin: 0; }

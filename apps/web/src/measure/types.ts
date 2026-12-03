@@ -147,3 +147,30 @@ export interface NetworkOverview {
   hotspot: { ssid: string; on: boolean; ip: string };
   saved: { ssid: string; active: boolean; lastUsed: string | null }[];
 }
+
+export interface Account {
+  id: number;
+  username: string;
+  role: Profile['role'];
+  createdAt: string;
+  /** the signed-in person; their own role and account cannot be changed here */
+  isSelf: boolean;
+}
+
+export interface AuditItem {
+  id: number;
+  at: string;
+  timeSynced: boolean;
+  /** null: operator command line, unknown or deleted user */
+  username: string | null;
+  action: string;
+  target: string | null;
+  detail: string | null;
+}
+
+export interface DeviceDetails {
+  deviceId: string;
+  sensorModel: string;
+  sensorOk: boolean;
+  timeSynced: boolean;
+}

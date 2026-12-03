@@ -108,11 +108,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
             <p className="vz-nav__title">System</p>
             <nav className="vz-nav" aria-label="System">
               <NavLink href="#/network" icon="wifi" current={name === 'network'}>Network</NavLink>
-              <span className="vz-nav__item vz-nav__item--off" aria-disabled="true">
-                <Icon name="gear" />
-                <span>Settings</span>
-                <small>Soon</small>
-              </span>
+              <NavLink href="#/settings" icon="gear" current={name === 'settings'}>Settings</NavLink>
             </nav>
           </div>
 
