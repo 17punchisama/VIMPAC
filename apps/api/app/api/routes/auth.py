@@ -8,11 +8,19 @@ import re
 import sqlite3
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
 
-from app.api.deps import COOKIE_NAME, AppContext, client_ip, get_ctx, require_user
-from app.api.schemas import CreateUserRequest, LoginRequest, User
+from app.api.deps import COOKIE_NAME, AppContext, client_ip, get_ctx, require_admin, require_user
+from app.api.schemas import (
+    AuditEntry,
+    ChangePasswordRequest,
+    CreateUserRequest,
+    LoginRequest,
+    ResetPasswordRequest,
+    SetRoleRequest,
+    User,
+)
 from app.core.errors import ApiError
 from app.core.security import (
     DUMMY_HASH,
@@ -152,37 +160,141 @@ def me(user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
     return user
 
 
+@protected.put("/auth/password", status_code=204)
+def change_password(
+    body: ChangePasswordRequest,
+    request: Request,
+    user: dict[str, Any] = Depends(require_user),
+    ctx: AppContext = Depends(get_ctx),
+) -> Response:
+    # Shares the login limiter: a stolen session must not allow fast guessing of the current password.
+    if not ctx.login_limiter.allow(client_ip(request)):
+        return JSONResponse(
+            {"code": "rate_limited", "message": "too many attempts, try again later"},
+            status_code=429,
+            headers={"Retry-After": str(ctx.settings.login_rate_window_seconds)},
+        )
+    with ctx.db.read() as conn:
+        row = users_repo.get_by_id(conn, user["id"])
+    old_hash = row["password_hash"] if row is not None else DUMMY_HASH
+    if not verify_password(body.current_password, old_hash):
+        raise ApiError(403, "wrong_password", "current password is wrong")
+    new_hash = hash_password(body.new_password)  # computed before the write transaction
+    keep = hash_session_id(request.cookies.get(COOKIE_NAME, ""))
+    with ctx.db.transaction() as conn:
+        # Compare-and-swap: refused if the password was changed meanwhile (e.g. reset by an admin).
+        if not users_repo.rehash_password(conn, user["id"], old_hash, new_hash):
+            raise ApiError(409, "conflict", "the password changed meanwhile")
+        users_repo.delete_other_sessions(conn, user["id"], keep)
+        audit.write(conn, user["id"], "auth.change_password", target=user["username"], time_synced=_synced(ctx))
+    return Response(status_code=204)
+
+
+# ---- user management (super_admin only) ----
+
+
+def _need_other_user(conn: sqlite3.Connection, actor: dict[str, Any], user_id: int) -> sqlite3.Row:
+    """The target of an admin action. Checked inside the write transaction, so two admins acting on each other at
+    the same time cannot leave the device without a super_admin."""
+    current = users_repo.get_by_id(conn, actor["id"])
+    if current is None or current["role"] != "super_admin":
+        raise ApiError(403, "forbidden", "super_admin role required")
+    target = users_repo.get_by_id(conn, user_id)
+    if target is None:
+        raise ApiError(404, "not_found", "user not found")
+    return target
+
+
 @protected.get("/users", response_model=list[User])
-def list_users(ctx: AppContext = Depends(get_ctx)) -> list[dict[str, Any]]:
+def list_users(_: dict[str, Any] = Depends(require_admin), ctx: AppContext = Depends(get_ctx)) -> list[dict[str, Any]]:
     with ctx.db.read() as conn:
         return [_user_out(r) for r in users_repo.list_users(conn)]
 
 
 @protected.post("/users", status_code=201, response_model=User)
 def create_user(
-    body: CreateUserRequest, user: dict[str, Any] = Depends(require_user), ctx: AppContext = Depends(get_ctx)
+    body: CreateUserRequest, user: dict[str, Any] = Depends(require_admin), ctx: AppContext = Depends(get_ctx)
 ) -> dict[str, Any]:
     pw_hash = hash_password(body.password)
     try:
         with ctx.db.transaction() as conn:
-            uid = users_repo.create_user(conn, body.username, pw_hash, role="user")
-            audit.write(conn, user["id"], "users.create", target=body.username, time_synced=_synced(ctx))
+            uid = users_repo.create_user(conn, body.username, pw_hash, role=body.role)
+            audit.write(
+                conn,
+                user["id"],
+                "users.create",
+                target=body.username,
+                detail=f"role={body.role}",
+                time_synced=_synced(ctx),
+            )
             return _user_out(users_repo.get_by_id(conn, uid))
     except sqlite3.IntegrityError:
         raise ApiError(409, "conflict", "username already exists") from None
 
 
+@protected.put("/users/{user_id}/role", response_model=User)
+def set_role(
+    user_id: int,
+    body: SetRoleRequest,
+    user: dict[str, Any] = Depends(require_admin),
+    ctx: AppContext = Depends(get_ctx),
+) -> dict[str, Any]:
+    with ctx.db.transaction() as conn:
+        target = _need_other_user(conn, user, user_id)
+        if target["id"] == user["id"]:
+            raise ApiError(409, "own_account", "you cannot change your own role")
+        users_repo.set_role(conn, user_id, body.role)
+        audit.write(
+            conn,
+            user["id"],
+            "users.set_role",
+            target=target["username"],
+            detail=f"role={body.role}",
+            time_synced=_synced(ctx),
+        )
+        return _user_out(users_repo.get_by_id(conn, user_id))
+
+
+@protected.put("/users/{user_id}/password", status_code=204)
+def reset_password(
+    user_id: int,
+    body: ResetPasswordRequest,
+    user: dict[str, Any] = Depends(require_admin),
+    ctx: AppContext = Depends(get_ctx),
+) -> Response:
+    new_hash = hash_password(body.password)
+    with ctx.db.transaction() as conn:
+        target = _need_other_user(conn, user, user_id)
+        if target["id"] == user["id"]:
+            raise ApiError(409, "own_account", "change your own password with your current password")
+        users_repo.set_password_hash(conn, user_id, new_hash)
+        users_repo.delete_user_sessions(conn, user_id)
+        loginguard.clear_user(conn, target["username"])
+        audit.write(conn, user["id"], "users.set_password", target=target["username"], time_synced=_synced(ctx))
+    return Response(status_code=204)
+
+
 @protected.delete("/users/{user_id}", status_code=204)
 def delete_user(
-    user_id: int, user: dict[str, Any] = Depends(require_user), ctx: AppContext = Depends(get_ctx)
+    user_id: int, user: dict[str, Any] = Depends(require_admin), ctx: AppContext = Depends(get_ctx)
 ) -> Response:
     with ctx.db.transaction() as conn:
-        target = users_repo.get_by_id(conn, user_id)
-        if target is None:
-            raise ApiError(404, "not_found", "user not found")
+        target = _need_other_user(conn, user, user_id)
         if users_repo.count_users(conn) <= 1:
             raise ApiError(409, "last_user", "cannot delete the last remaining user")
+        if target["id"] == user["id"]:
+            raise ApiError(409, "own_account", "you cannot delete your own account")
         users_repo.delete_user(conn, user_id)  # sessions are removed by ON DELETE CASCADE
         loginguard.clear_user(conn, target["username"])
         audit.write(conn, user["id"], "users.delete", target=target["username"], time_synced=_synced(ctx))
     return Response(status_code=204)
+
+
+@protected.get("/audit", response_model=list[AuditEntry])
+def audit_log(
+    limit: int = Query(50, ge=1, le=200),
+    _: dict[str, Any] = Depends(require_admin),
+    ctx: AppContext = Depends(get_ctx),
+) -> list[dict[str, Any]]:
+    with ctx.db.read() as conn:
+        return [dict(r) for r in audit.recent(conn, limit)]
