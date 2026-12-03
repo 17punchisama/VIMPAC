@@ -104,7 +104,7 @@ sudo reboot
    โปรไฟล์นี้ใช้กับการเก็บข้อมูลและการวัดสดอัตโนมัติ
 6. ปุ่ม **Download all (.zip)** ได้ CSV ทุกไฟล์ + `.meta.jsonl` (rate จริง, coverage, RMS) นำไปใช้กับ `prototype/train_all.py` ต่อ
 
-ใต้ฟอร์มมี **Recent graph preview** (กราฟ Time domain วินาทีแรก และ FFT ของรอบล่าสุด) ในตาราง **Recent files** ติ๊กเลือกแล้วกด **Delete selected** ได้
+ใต้ฟอร์มมี **Recent graph preview** (ค่า Min/Max/Average/RMS, กราฟ Time domain ตลอดช่วงที่บันทึก, FFT ถึง 200 Hz และสรุปความถี่ที่มีพีคเกิน threshold ที่ตั้งเอง ของรอบล่าสุด) ในตาราง **Recent files** ติ๊กเลือกแล้วกด **Delete selected** ได้
 การลบเป็นรายรอบการบันทึก: ไฟล์ CSV ที่มีหลายรอบจะเหลือรอบอื่นไว้ ลบแล้วกู้คืนไม่ได้
 
 รูปแบบ CSV เหมือนเดิม: `timestamp,vx_mms,vy_mms,vz_mms,sample_id,label` (label ตัวพิมพ์เล็ก เช่น `normal`, `unbalance`, `looseness`)
