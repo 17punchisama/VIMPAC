@@ -166,15 +166,24 @@ const COLLECT_SEED: CollectFile[] = [
 const COUNT_SEED: Record<CollectLabel, number> = { NORMAL: 14, UNBALANCE: 9, LOOSENESS: 6, OTHERS: 3 };
 
 /** A made-up vibration at a 25 Hz running speed; `sampleId` varies the size so recordings look different. */
-function mockPreview(sampleId: number): CollectPreview {
+function mockPreview({ sampleId, durationSec }: CollectFile): CollectPreview {
   const rand = rng(sampleId);
   const amp = { x: 2 + (sampleId % 3), y: 1.2, z: 0.7 };
-  const t = Array.from({ length: 500 }, (_, i) => i / 500);
-  const hz = Array.from({ length: 261 }, (_, i) => i);
-  const wave = (a: number) => t.map((s) => a * Math.sin(2 * Math.PI * 25 * s) + 0.3 * a * Math.sin(2 * Math.PI * 50 * s) + (rand() - 0.5) * 0.4);
+  // like the device: (minimum, maximum) pairs spread over the whole recording
+  const t = Array.from({ length: 1200 }, (_, i) => (durationSec * i) / 1200);
+  const hz = Array.from({ length: 201 }, (_, i) => i);
+  const wave = (a: number) => t.map((_, i) => (i % 2 ? 1 : -1) * a * (1 + rand() * 0.3));
   const spec = (a: number) => hz.map((f) => (f === 25 ? a : f === 50 ? 0.3 * a : rand() * 0.05));
+  const time = { t, x: wave(amp.x), y: wave(amp.y), z: wave(amp.z) };
+  const statsOf = (v: number[]) => ({
+    min: Math.min(...v),
+    max: Math.max(...v),
+    mean: v.reduce((a, b) => a + b, 0) / v.length,
+    rms: Math.sqrt(v.reduce((a, b) => a + b * b, 0) / v.length),
+  });
   return {
-    time: { t, x: wave(amp.x), y: wave(amp.y), z: wave(amp.z) },
+    stats: { x: statsOf(time.x), y: statsOf(time.y), z: statsOf(time.z) },
+    time,
     spectrum: { hz, x: spec(amp.x), y: spec(amp.y), z: spec(amp.z) },
   };
 }
@@ -271,7 +280,7 @@ export function createMockMeasureApi(opts: MockMeasureOptions = {}): MeasureApi 
       };
     },
     collectOverview: () => delay(collect),
-    collectPreview: (f) => delay(mockPreview(f.sampleId)),
+    collectPreview: (f) => delay(mockPreview(f)),
     deleteRecording: async (f) => {
       const i = collect.files.findIndex((x) => x.filename === f.filename && x.sampleId === f.sampleId);
       if (i < 0) throw new ApiError('http', 404, 'recording not found', 'not_found');

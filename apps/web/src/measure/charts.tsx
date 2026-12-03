@@ -213,18 +213,20 @@ export function SpectrumChart({ frame, shown, peaks }: { frame: LiveFrame; shown
 }
 
 /** Three axes against time or frequency. `signed` centres zero (waveform); otherwise zero is the baseline. */
-export function SignalChart({ label, xs, series, shown, unit, signed = false }: { label: string; xs: number[]; series: Record<AxisKey, number[]>; shown: Record<AxisKey, boolean>; unit: string; signed?: boolean }) {
+export function SignalChart({ label, xs, series, shown, unit, signed = false, tickStep, threshold }: { label: string; xs: number[]; series: Record<AxisKey, number[]>; shown: Record<AxisKey, boolean>; unit: string; signed?: boolean; tickStep?: number; threshold?: number }) {
   const W = 720;
   const H = 220;
   const L = 48;
   const keys = (['x', 'y', 'z'] as AxisKey[]).filter((k) => shown[k]);
-  const peak = keys.reduce((m, k) => series[k].reduce((a, v) => Math.max(a, Math.abs(v)), m), 0) * 1.1 || 1;
+  const peak = keys.reduce((m, k) => series[k].reduce((a, v) => Math.max(a, Math.abs(v)), m), threshold ?? 0) * 1.1 || 1;
   const x0 = xs[0] ?? 0;
-  const span = (xs[xs.length - 1] ?? 1) - x0 || 1;
-  const X = (v: number) => L + ((W - L - 16) * (v - x0)) / span;
+  const last = xs[xs.length - 1] ?? 1;
+  // With a fixed tick step the axis ends on a whole step.
+  const span = (tickStep ? Math.ceil(last / tickStep) * tickStep : last) - x0 || 1;
+  const X = (v: number) => L + ((W - L - 24) * (v - x0)) / span;
   const base = signed ? H / 2 : H - 6;
   const Y = (v: number) => base - ((base - 10) * v) / peak;
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => x0 + span * f);
+  const ticks = tickStep ? Array.from({ length: Math.round(span / tickStep) + 1 }, (_, i) => x0 + i * tickStep) : [0, 0.25, 0.5, 0.75, 1].map((f) => x0 + span * f);
   const digits = peak < 10 ? 2 : 0;
   return (
     <svg viewBox={`0 0 ${W} ${H + 20}`} width="100%" role="img" aria-label={label}>
@@ -244,6 +246,14 @@ export function SignalChart({ label, xs, series, shown, unit, signed = false }: 
       {keys.map((k) => (
         <polyline key={k} fill="none" stroke={AXIS_COLOR[k]} strokeWidth="1.2" strokeLinejoin="round" points={xs.map((v, i) => `${X(v).toFixed(1)},${Y(series[k][i]).toFixed(1)}`).join(' ')} />
       ))}
+      {threshold !== undefined && (
+        <g>
+          <line x1={L} x2={W - 16} y1={Y(threshold)} y2={Y(threshold)} stroke="#4B5468" strokeDasharray="6 4" />
+          <text x={W - 16} y={Y(threshold) - 4} textAnchor="end" fontSize="11" fill="#4B5468">
+            Threshold {threshold}
+          </text>
+        </g>
+      )}
     </svg>
   );
 }

@@ -258,6 +258,11 @@ td.vz-delta { display: table-cell; font-size: 13px; }
 .vz-tick { display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap); min-height: var(--tap); cursor: pointer; }
 .vz-tick input { width: 20px; height: 20px; accent-color: var(--blue); }
 
+.vz-axis { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.vz-axis i { width: 10px; height: 10px; border-radius: 3px; }
+.vz-peaks { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.vz-form .vz-threshold { max-width: 220px; }
+
 /* settings */
 .vz-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; margin: 0; font-size: 14px; }
 .vz-facts dt { color: var(--ink-3); }

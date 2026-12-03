@@ -250,6 +250,14 @@ describe('collect', () => {
     await login();
     expect(await screen.findByRole('img', { name: 'Time domain graph' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'FFT domain graph' })).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Velocity statistics' })).toHaveTextContent('RMS');
+    const peaks = screen.getByRole('table', { name: 'FFT peaks' });
+    expect(peaks).toHaveTextContent('25.0 Hz');
+    const threshold = screen.getByLabelText('FFT threshold (mm/s)');
+    await userEvent.clear(threshold);
+    await userEvent.type(threshold, '100');
+    expect(screen.getByRole('table', { name: 'FFT peaks' })).not.toHaveTextContent('Hz ');
+    expect(screen.getByRole('table', { name: 'FFT peaks' })).toHaveTextContent('No peak');
     const remove = screen.getByRole('button', { name: 'Delete selected (0)' });
     expect(remove).toBeDisabled();
     await userEvent.click(screen.getAllByRole('checkbox', { name: /^Select .*\.csv/ })[0]);

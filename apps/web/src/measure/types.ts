@@ -126,8 +126,17 @@ export interface CollectFile {
   at: string;
 }
 
+export interface AxisStats {
+  min: number;
+  max: number;
+  mean: number;
+  rms: number;
+}
+
 export interface CollectPreview {
-  /** first second of the recording: t in s, x/y/z velocity in mm/s */
+  /** velocity (mm/s) of every sample */
+  stats: { x: AxisStats; y: AxisStats; z: AxisStats };
+  /** whole recording, reduced for drawing: t in s, x/y/z velocity in mm/s */
   time: { t: number[]; x: number[]; y: number[]; z: number[] };
   /** whole recording: x/y/z amplitude (peak mm/s) per frequency */
   spectrum: { hz: number[]; x: number[]; y: number[]; z: number[] };

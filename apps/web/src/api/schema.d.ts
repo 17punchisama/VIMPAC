@@ -1838,8 +1838,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Graph data of one recording: velocity over its first second (time domain) and the amplitude spectrum of the
-         *     whole recording (FFT domain, peak mm/s, Hann window, up to 260 Hz).
+         * Graph data of one recording: velocity over its whole duration (time domain, reduced to at most 2000 points
+         *     that keep each interval's minimum and maximum) and the amplitude spectrum of the whole recording (FFT domain,
+         *     peak mm/s, Hann window, up to 200 Hz).
          */
         get: {
             parameters: {
@@ -2410,9 +2411,21 @@ export interface components {
             clock_plausible: boolean;
             rms_mms?: number[];
         };
+        CollectAxisStats: {
+            min: number;
+            max: number;
+            mean: number;
+            rms: number;
+        };
         CollectPreview: {
             sample_rate_hz: number;
-            /** @description t in seconds from the start of the recording; x, y, z velocity in mm/s */
+            /** @description Velocity (mm/s) of every sample of the recording, per axis */
+            stats: {
+                x?: components["schemas"]["CollectAxisStats"];
+                y?: components["schemas"]["CollectAxisStats"];
+                z?: components["schemas"]["CollectAxisStats"];
+            };
+            /** @description t in seconds from the start of the recording; x, y, z velocity in mm/s. Above 2000 samples the points come in (minimum, maximum) pairs per interval */
             time: {
                 t?: number[];
                 x?: number[];
