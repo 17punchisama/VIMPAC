@@ -4,7 +4,7 @@ import { useApi } from '../hooks';
 import { AXIS_COLOR, SpectrumChart, WaveformChart, ZoneBar, ZonePill, type AxisKey } from './charts';
 import { useMeasure } from './context';
 import { download, mmss } from './format';
-import { BASE_LABEL, classText, isoLimits, zoneOf, zoneRows, ZONES, type Base } from './iso';
+import { BASE_LABEL, baseMatters, classText, isoLimits, standardText, zoneOf, zoneRows, ZONES, type Base } from './iso';
 import { ErrorNote, PageHeader } from './Shell';
 import { verdictOf } from './causes';
 import type { LiveFrame, LiveHandle, MachineSetup, Session } from './types';
@@ -69,6 +69,7 @@ function Setup({ onStart }: { onStart: (s: MachineSetup) => void }) {
   const kw = posNum(f.kw);
   const custom = posNum(f.custom);
   const limits = isoLimits(kw ?? 0, f.base);
+  const baseUnused = kw !== null && !baseMatters(kw);
 
   return (
     <>
@@ -127,11 +128,12 @@ function Setup({ onStart }: { onStart: (s: MachineSetup) => void }) {
               <span id="vz-base">Base type *</span>
               <div className="vz-seg" role="group" aria-labelledby="vz-base">
                 {(['rigid', 'flex'] as Base[]).map((b) => (
-                  <button type="button" key={b} aria-pressed={f.base === b} onClick={() => setF((p) => ({ ...p, base: b }))}>
+                  <button type="button" key={b} aria-pressed={!baseUnused && f.base === b} disabled={baseUnused} onClick={() => setF((p) => ({ ...p, base: b }))}>
                     {b === 'rigid' ? 'Rigid base' : 'Flexible base'}
                   </button>
                 ))}
               </div>
+              {baseUnused && <small className="vz-hint">Not used up to 15 kW: ISO 10816-1 Class I has one set of limits</small>}
             </div>
             <label>
               Speed (rpm)<input type="number" inputMode="decimal" min="0" step="any" value={f.rpm} onChange={set('rpm')} placeholder="e.g. 895" />
@@ -289,7 +291,7 @@ function Live({ setup, onSaved, onBack }: { setup: MachineSetup; onSaved: (s: Se
             </span>
           </h1>
           <p>
-            {setup.id} · {setup.kw} kW · {BASE_LABEL[setup.base]} · {setup.rpm ?? '—'} rpm · supply {setup.supplyHz ?? '—'} Hz
+            {setup.id} · {setup.kw} kW{baseMatters(setup.kw) && ` · ${BASE_LABEL[setup.base]}`} · {setup.rpm ?? '—'} rpm · supply {setup.supplyHz ?? '—'} Hz
           </p>
         </div>
         <div className="vz-head__actions">
@@ -319,7 +321,7 @@ function Live({ setup, onSaved, onBack }: { setup: MachineSetup; onSaved: (s: Se
           </div>
           <ZoneBar value={frame.level} limits={limits} />
           <p className="vz-hint">
-            1 s RMS over 10–200 Hz · {setup.kw > 15 ? '15–300 kW' : '≤15 kW'} machine, {BASE_LABEL[setup.base]} ({limits.join(' / ')} mm/s) · reference only, not an ISO certification
+            1 s RMS over 10–200 Hz · {standardText(setup.kw, setup.base)} ({limits.join(' / ')} mm/s) · reference only, not an ISO certification
           </p>
         </div>
         <DiagnosisSummary frame={frame} />
