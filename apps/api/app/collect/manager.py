@@ -6,7 +6,9 @@ arguments after validation). It is controlled over stdin (`record`) and reports 
 
 from __future__ import annotations
 
+import csv
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -42,6 +44,20 @@ class StorageLow(Exception):
 
 def _default_command(args: list[str]) -> list[str]:
     return [sys.executable, "-u", "-m", "app.collect.recorder", *args]
+
+
+def _read_lines(path: Path) -> list[str]:
+    try:
+        return path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+
+
+def _sample_id(meta_line: str) -> int | None:
+    try:
+        return int(json.loads(meta_line)["sample_id"])
+    except (ValueError, KeyError, TypeError):
+        return None
 
 
 class CollectManager:
@@ -228,6 +244,7 @@ class CollectManager:
         rms = meta.get("rms_mms")
         return {
             "filename": name,
+            "sample_id": int(meta.get("sample_id", 0)),
             "label": str(meta.get("label", "")),
             "machine": meta.get("machine"),
             "duration_s": float(meta.get("duration_s", 0)),
@@ -266,6 +283,41 @@ class CollectManager:
         if not path.is_file() or path.resolve().parent != self.dir.resolve():
             return None
         return path
+
+    def has_recording(self, name: str, sample_id: int) -> bool:
+        path = self.file_path(name)
+        if path is None:
+            return False
+        return any(_sample_id(ln) == sample_id for ln in _read_lines(Path(str(path) + ".meta.jsonl")))
+
+    def delete_recording(self, name: str, sample_id: int) -> bool:
+        """Remove one recording from its CSV and sidecar; other recordings in the same file stay. Refused while
+        recording (the worker appends to these files); the lock keeps a new recording from starting meanwhile."""
+        with self._lock:
+            if self._st["state"] in ("calibrating", "waiting", "recording", "saving"):
+                raise CollectBusy()
+            if not self.has_recording(name, sample_id):
+                return False
+            path = self.dir / name
+            meta = Path(str(path) + ".meta.jsonl")
+            kept = [ln for ln in _read_lines(meta) if _sample_id(ln) != sample_id]
+            if not kept:
+                path.unlink()
+                meta.unlink()
+                return True
+            # Written beside the target and renamed over it, so a power cut never leaves half a file.
+            tmp_csv = Path(str(path) + ".tmp")
+            with (
+                path.open(newline="", encoding="utf-8", errors="replace") as src,
+                tmp_csv.open("w", newline="", encoding="utf-8") as dst,
+            ):
+                writer = csv.writer(dst)
+                writer.writerows(r for r in csv.reader(src) if len(r) < 5 or r[4] != str(sample_id))
+            os.replace(tmp_csv, path)
+            tmp_meta = Path(str(meta) + ".tmp")
+            tmp_meta.write_text("".join(ln + "\n" for ln in kept), encoding="utf-8")
+            os.replace(tmp_meta, meta)
+            return True
 
     def archive(self) -> BinaryIO:
         """Zip of every CSV and its .meta.jsonl in a spooled temp file (rewound). The caller closes it."""
