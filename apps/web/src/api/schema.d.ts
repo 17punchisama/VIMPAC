@@ -129,7 +129,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List users */
+        /** List users (super_admin only) */
         get: {
             parameters: {
                 query?: never;
@@ -148,10 +148,11 @@ export interface paths {
                         "application/json": components["schemas"]["User"][];
                     };
                 };
+                403: components["responses"]["Error"];
             };
         };
         put?: never;
-        /** Create user (audited). 409 if the username already exists. */
+        /** Create user (super_admin only, audited). 409 if the username already exists. */
         post: {
             parameters: {
                 query?: never;
@@ -194,7 +195,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete user (audited). 409 if it is the last remaining user (no recovery path otherwise). */
+        /**
+         * Delete user (super_admin only, audited). 409 `last_user` if it is the last remaining user,
+         *     409 `own_account` if it is the caller.
+         */
         delete: {
             parameters: {
                 query?: never;
@@ -213,10 +217,202 @@ export interface paths {
                     };
                     content?: never;
                 };
+                403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{userId}/role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a user's role (super_admin only, audited). 409 `own_account` for the caller's own role. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        role: "user" | "super_admin";
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated user */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["User"];
+                    };
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{userId}/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Reset another user's password (super_admin only, audited without the password). Ends that user's sessions and
+         *     clears the login wait. 409 `own_account` for the caller (use /auth/password).
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    userId: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        password: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Password changed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change the caller's own password (audited, shares the login rate limit). The current password must match
+         *     (403 `wrong_password`). Every other session of the caller ends; the calling session stays signed in.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        current_password: string;
+                        new_password: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Password changed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: components["responses"]["Error"];
+                429: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Latest audit log entries, newest first (super_admin only) */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id?: number;
+                            /** Format: date-time */
+                            at?: string;
+                            time_synced?: boolean;
+                            /** @description null: operator CLI, unknown or deleted user */
+                            username?: string | null;
+                            action?: string;
+                            target?: string | null;
+                            detail?: string | null;
+                        }[];
+                    };
+                };
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2147,12 +2343,17 @@ export interface components {
             username: string;
             /** @description stored only as an argon2id hash */
             password: string;
+            /**
+             * @default user
+             * @enum {string}
+             */
+            role: "user" | "super_admin";
         };
         User: {
             id?: number;
             username?: string;
             /**
-             * @description super_admin: recording, Wi-Fi and hotspot control. Users made via POST /users are `user`; the owner sets roles with python -m app.manage
+             * @description super_admin: recording, Wi-Fi and hotspot control, user management and the audit log
              * @enum {string}
              */
             role?: "user" | "super_admin";

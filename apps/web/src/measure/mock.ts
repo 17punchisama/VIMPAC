@@ -2,6 +2,8 @@
 import type { Base } from './iso';
 import {
   CLASS_NAMES,
+  type Account,
+  type AuditItem,
   type AxisValues,
   type ClassName,
   type CollectConfig,
@@ -10,6 +12,7 @@ import {
   type CollectLabel,
   type CollectOverview,
   type DeviceCard,
+  type DeviceDetails,
   type LiveFrame,
   type LiveHandle,
   type MachineHistory,
@@ -180,7 +183,7 @@ export function createMockMeasureApi(opts: MockMeasureOptions = {}): MeasureApi 
     ip: '192.168.1.42',
     host: 'vimpac.local',
     remote: { connected: true, via: 'vimpac.site · Cloudflare Tunnel' },
-    hotspot: { ssid: 'Pi5-Control', on: false, ip: '10.42.0.1' },
+    hotspot: { ssid: 'Vimpac', on: false, ip: '10.42.0.1' },
     saved: [
       { ssid: 'Factory-Line2', active: true, lastUsed: null },
       { ssid: 'Lab-KMITL', active: false, lastUsed: 'Nov 27' },
@@ -188,6 +191,26 @@ export function createMockMeasureApi(opts: MockMeasureOptions = {}): MeasureApi 
     ],
   };
   const delay = <T,>(v: T) => new Promise<T>((r) => setTimeout(() => r(structuredClone(v)), 30));
+  let ownPassword = 'demo1234';
+  let accounts: Account[] = [
+    { id: 1, username: 'Engineer 1', role, createdAt: '2026-11-01T02:00:00Z', isSelf: true },
+    { id: 2, username: 'operator', role: 'user', createdAt: '2026-11-20T04:30:00Z', isSelf: false },
+  ];
+  const audit: AuditItem[] = [];
+  let nextAccount = 3;
+  const log = (action: string, target: string, detail: string | null = null) => {
+    audit.unshift({ id: audit.length + 1, at: new Date().toISOString(), timeSynced: true, username: 'Engineer 1', action, target, detail });
+  };
+  const needAdmin = () => {
+    if (role !== 'super_admin') throw new ApiError('http', 403, 'Super admin only', 'forbidden');
+  };
+  const other = (id: number) => {
+    needAdmin();
+    const a = accounts.find((x) => x.id === id);
+    if (!a) throw new ApiError('http', 404, 'user not found', 'not_found');
+    if (a.isSelf) throw new ApiError('http', 409, 'you cannot change your own account here', 'own_account');
+    return a;
+  };
 
   return {
     mode: 'mock',
@@ -287,6 +310,40 @@ export function createMockMeasureApi(opts: MockMeasureOptions = {}): MeasureApi 
     },
     setHotspot: async (on) => {
       net.hotspot.on = on;
+    },
+    deviceDetails: () => delay<DeviceDetails>({ deviceId: 'VIMPAC-01', sensorModel: 'MPU6050', sensorOk: true, timeSynced: true }),
+    changePassword: async (current, next) => {
+      if (current !== ownPassword) throw new ApiError('http', 403, 'current password is wrong', 'wrong_password');
+      ownPassword = next;
+      log('auth.change_password', 'Engineer 1');
+    },
+    accounts: async () => {
+      needAdmin();
+      return delay(accounts);
+    },
+    createAccount: async (username, _password, newRole) => {
+      needAdmin();
+      const name = username.trim().toLowerCase();
+      if (accounts.some((a) => a.username === name)) throw new ApiError('http', 409, 'username already exists', 'conflict');
+      accounts.push({ id: nextAccount++, username: name, role: newRole, createdAt: new Date().toISOString(), isSelf: false });
+      log('users.create', name, `role=${newRole}`);
+    },
+    setAccountRole: async (id, newRole) => {
+      const a = other(id);
+      a.role = newRole;
+      log('users.set_role', a.username, `role=${newRole}`);
+    },
+    resetPassword: async (id) => {
+      log('users.set_password', other(id).username);
+    },
+    deleteAccount: async (id) => {
+      const a = other(id);
+      accounts = accounts.filter((x) => x.id !== id);
+      log('users.delete', a.username);
+    },
+    auditLog: async () => {
+      needAdmin();
+      return delay(audit);
     },
   };
 }

@@ -3,6 +3,8 @@ import { ApiError } from '../api/client';
 import { request } from '../api/real';
 import { createMockMeasureApi } from './mock';
 import type {
+  Account,
+  AuditItem,
   CollectConfig,
   CollectFile,
   CollectHandle,
@@ -10,6 +12,7 @@ import type {
   CollectRunState,
   CollectOverview,
   DeviceCard,
+  DeviceDetails,
   LiveFrame,
   LiveHandle,
   MachineHistory,
@@ -56,6 +59,15 @@ export interface MeasureApi {
   connectWifi(ssid: string, password: string): Promise<void>;
   connectSaved(ssid: string): Promise<void>;
   setHotspot(on: boolean): Promise<void>;
+  deviceDetails(): Promise<DeviceDetails>;
+  changePassword(current: string, next: string): Promise<void>;
+  /** Everything below is for super_admin only. */
+  accounts(): Promise<Account[]>;
+  createAccount(username: string, password: string, role: Profile['role']): Promise<void>;
+  setAccountRole(id: number, role: Profile['role']): Promise<void>;
+  resetPassword(id: number, password: string): Promise<void>;
+  deleteAccount(id: number): Promise<void>;
+  auditLog(): Promise<AuditItem[]>;
 }
 
 export const NOT_AVAILABLE_CODE = 'not_implemented';
@@ -189,7 +201,47 @@ export const realMeasureApi: MeasureApi = {
   connectWifi: (ssid, password) => request('POST', '/network/wifi/connect', { ssid, password }).then(() => undefined),
   connectSaved: (ssid) => request('POST', '/network/wifi/saved/connect', { ssid }).then(() => undefined),
   setHotspot: (on) => request('POST', '/network/hotspot', { on }).then(() => undefined),
+  deviceDetails: async () => {
+    const [d, st] = await Promise.all([deviceApi.device(), deviceApi.deviceStatus()]);
+    return { deviceId: d.device_id || '—', sensorModel: d.sensor_model || '—', sensorOk: Boolean(st.sensor_ok), timeSynced: Boolean(st.time_synced) };
+  },
+  changePassword: (current, next) => request('PUT', '/auth/password', { current_password: current, new_password: next }),
+  accounts: async () => {
+    const [me, list] = await Promise.all([deviceApi.me(), request<UserDto[]>('GET', '/users')]);
+    return list.map((u) => ({ id: u.id, username: u.username, role: u.role, createdAt: u.created_at, isSelf: u.id === me.id }));
+  },
+  createAccount: (username, password, role) => request('POST', '/users', { username, password, role }).then(() => undefined),
+  setAccountRole: (id, role) => request('PUT', `/users/${id}/role`, { role }).then(() => undefined),
+  resetPassword: (id, password) => request('PUT', `/users/${id}/password`, { password }),
+  deleteAccount: (id) => request('DELETE', `/users/${id}`),
+  auditLog: async () =>
+    (await request<AuditDto[]>('GET', '/audit?limit=50')).map((a) => ({
+      id: a.id,
+      at: a.at,
+      timeSynced: a.time_synced,
+      username: a.username,
+      action: a.action,
+      target: a.target,
+      detail: a.detail,
+    })),
 };
+
+interface UserDto {
+  id: number;
+  username: string;
+  role: Profile['role'];
+  created_at: string;
+}
+
+interface AuditDto {
+  id: number;
+  at: string;
+  time_synced: boolean;
+  username: string | null;
+  action: string;
+  target: string | null;
+  detail: string | null;
+}
 
 interface RecordingDto {
   filename: string;

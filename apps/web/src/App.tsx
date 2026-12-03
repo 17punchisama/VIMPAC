@@ -5,6 +5,7 @@ import { Dashboard } from './measure/Dashboard';
 import { Diagnosis } from './measure/Diagnosis';
 import { Measure } from './measure/Measure';
 import { Network } from './measure/Network';
+import { Settings } from './measure/Settings';
 import { Shell } from './measure/Shell';
 import { Login } from './pages/Login';
 
@@ -38,6 +39,8 @@ function Gate() {
         <Collect />
       ) : route.name === 'network' ? (
         <Network />
+      ) : route.name === 'settings' ? (
+        <Settings />
       ) : (
         <Dashboard focusHistory={route.name === 'history'} />
       )}

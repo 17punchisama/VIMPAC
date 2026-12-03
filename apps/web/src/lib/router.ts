@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 /** Hash routing: the API serves a static bundle and needs no history-fallback rule. */
-export type Route = { name: 'home' | 'history' | 'measure' | 'diagnosis' | 'collect' | 'network' };
+export type Route = { name: 'home' | 'history' | 'measure' | 'diagnosis' | 'collect' | 'network' | 'settings' };
 
 const SIMPLE: Record<string, Route['name']> = {
   '#/history': 'history',
@@ -9,6 +9,7 @@ const SIMPLE: Record<string, Route['name']> = {
   '#/diagnosis': 'diagnosis',
   '#/collect': 'collect',
   '#/network': 'network',
+  '#/settings': 'settings',
 };
 
 export function parseHash(hash: string): Route {
