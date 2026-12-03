@@ -219,9 +219,9 @@ export function SignalChart({ label, xs, series, shown, unit, signed = false, ti
   const L = 48;
   const keys = (['x', 'y', 'z'] as AxisKey[]).filter((k) => shown[k]);
   const peak = keys.reduce((m, k) => series[k].reduce((a, v) => Math.max(a, Math.abs(v)), m), threshold ?? 0) * 1.1 || 1;
-  const x0 = xs[0] ?? 0;
+  // With a fixed tick step the axis starts at zero and ends on a whole step.
+  const x0 = tickStep ? 0 : (xs[0] ?? 0);
   const last = xs[xs.length - 1] ?? 1;
-  // With a fixed tick step the axis ends on a whole step.
   const span = (tickStep ? Math.ceil(last / tickStep) * tickStep : last) - x0 || 1;
   const X = (v: number) => L + ((W - L - 24) * (v - x0)) / span;
   const base = signed ? H / 2 : H - 6;

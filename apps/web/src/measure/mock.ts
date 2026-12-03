@@ -170,7 +170,7 @@ function mockPreview({ sampleId, durationSec }: CollectFile): CollectPreview {
   const rand = rng(sampleId);
   const amp = { x: 2 + (sampleId % 3), y: 1.2, z: 0.7 };
   // like the device: (minimum, maximum) pairs spread over the whole recording
-  const t = Array.from({ length: 1200 }, (_, i) => (durationSec * i) / 1200);
+  const t = Array.from({ length: 1200 }, (_, i) => ((durationSec - 1) * i) / 1200); // 0.5 s trimmed at each end
   const hz = Array.from({ length: 201 }, (_, i) => i);
   const wave = (a: number) => t.map((_, i) => (i % 2 ? 1 : -1) * a * (1 + rand() * 0.3));
   const spec = (a: number) => hz.map((f) => (f === 25 ? a : f === 50 ? 0.3 * a : rand() * 0.05));

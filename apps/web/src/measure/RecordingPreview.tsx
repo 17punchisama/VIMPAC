@@ -10,6 +10,8 @@ const AXES: AxisKey[] = ['x', 'y', 'z'];
 const THRESHOLD_KEY = 'vimpac.fftThreshold';
 const DEFAULT_THRESHOLD = '0.5';
 const MAX_LISTED = 10;
+/** Seconds the device drops at the start (and end) of a recording: PreprocessParams.trim_sec in the API. */
+const TRIM_SEC = 0.5;
 
 const AxisName = ({ axis }: { axis: AxisKey }) => (
   <span className="vz-axis">
@@ -111,6 +113,8 @@ export function RecordingPreview({ file }: { file: CollectFile }) {
   const value = Number(text);
   const threshold = text.trim() !== '' && Number.isFinite(value) && value > 0 ? value : null;
   const p = preview.data;
+  // The saved signal starts counting at 0; draw it at the time it was really measured.
+  const times = p?.time.t.map((t) => t + TRIM_SEC) ?? [];
 
   const change = (next: string) => {
     setText(next);
@@ -148,9 +152,11 @@ export function RecordingPreview({ file }: { file: CollectFile }) {
           <h3>Statistics</h3>
           <Statistics stats={p.stats} />
           <h3>Time domain</h3>
-          <p>Velocity (mm/s) over the whole saved signal. The first and last 0.5 s of a recording are not saved, so it is 1 s shorter than the duration.</p>
+          <p>
+            Velocity (mm/s) against the time since recording started. The graph begins at {TRIM_SEC} s and stops {TRIM_SEC} s before the end: the device drops those edges to keep the values accurate.
+          </p>
           {/* a tick every 5 s; long recordings use a multiple of 5 s so that the labels do not overlap */}
-          <SignalChart label="Time domain graph" xs={p.time.t} series={p.time} shown={shown} unit="s" signed tickStep={5 * Math.max(1, Math.ceil((p.time.t.at(-1) ?? 0) / 60))} />
+          <SignalChart label="Time domain graph" xs={times} series={p.time} shown={shown} unit="s" signed tickStep={5 * Math.max(1, Math.ceil((times.at(-1) ?? 0) / 60))} />
           <h3>FFT domain</h3>
           <p>Velocity amplitude (peak mm/s) by frequency, over the whole recording</p>
           <div className="vz-form">
