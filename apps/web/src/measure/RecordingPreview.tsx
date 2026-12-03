@@ -148,8 +148,9 @@ export function RecordingPreview({ file }: { file: CollectFile }) {
           <h3>Statistics</h3>
           <Statistics stats={p.stats} />
           <h3>Time domain</h3>
-          <p>Velocity (mm/s) over the whole recording</p>
-          <SignalChart label="Time domain graph" xs={p.time.t} series={p.time} shown={shown} unit="s" signed />
+          <p>Velocity (mm/s) over the whole saved signal. The first and last 0.5 s of a recording are not saved, so it is 1 s shorter than the duration.</p>
+          {/* a tick every 5 s; long recordings use a multiple of 5 s so that the labels do not overlap */}
+          <SignalChart label="Time domain graph" xs={p.time.t} series={p.time} shown={shown} unit="s" signed tickStep={5 * Math.max(1, Math.ceil((p.time.t.at(-1) ?? 0) / 60))} />
           <h3>FFT domain</h3>
           <p>Velocity amplitude (peak mm/s) by frequency, over the whole recording</p>
           <div className="vz-form">
