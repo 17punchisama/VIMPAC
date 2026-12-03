@@ -1,4 +1,4 @@
-"""Graph data of one saved training recording: a short time-domain slice and the spectrum of all of it."""
+"""Graph data of one saved training recording: its whole waveform (reduced for drawing) and its spectrum."""
 
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ from typing import Any
 
 import numpy as np
 
-TIME_WINDOW_S = 1.0
+TIME_BUCKETS = 1000  # drawn as a (min, max) pair each, so the graph has at most twice as many points
 SEGMENT = 4096  # FFT length: about 0.24 Hz per bin at 1 kHz
-MAX_HZ = 260.0  # accelerometer bandwidth of the MPU-6050; nothing above it is meaningful
+MAX_HZ = 200.0  # upper end of the FFT graph
 
 
 def read_recording(path: Path, sample_id: int) -> tuple[np.ndarray, np.ndarray]:
@@ -44,20 +44,46 @@ def amplitude_spectrum(vel: np.ndarray, fs: float) -> tuple[np.ndarray, np.ndarr
     return freqs[keep], np.sqrt(power / len(starts))[keep]
 
 
+def envelope(t: np.ndarray, vel: np.ndarray, buckets: int = TIME_BUCKETS) -> tuple[np.ndarray, np.ndarray]:
+    """The whole waveform in at most 2 * buckets points. Each interval keeps its minimum and maximum per axis, so
+    short peaks stay visible (taking every n-th sample would lose them). Short recordings are returned as they are."""
+    if len(t) <= 2 * buckets:
+        return t, vel
+    edges = np.linspace(0, len(t), buckets + 1).astype(int)
+    starts = edges[:-1]
+    out_t = np.column_stack([t[starts], t[(starts + edges[1:]) // 2]]).reshape(-1)
+    low = np.minimum.reduceat(vel, starts, axis=0)
+    high = np.maximum.reduceat(vel, starts, axis=0)
+    return out_t, np.stack([low, high], axis=1).reshape(-1, vel.shape[1])
+
+
 def build_preview(path: Path, sample_id: int) -> dict[str, Any] | None:
     """None when the file holds too little of this recording to draw."""
     t, vel = read_recording(path, sample_id)
     if len(t) < 16 or t[-1] <= t[0]:
         return None
     fs = (len(t) - 1) / (t[-1] - t[0])
-    head = t - t[0] < TIME_WINDOW_S
+    wave_t, wave = envelope(t - t[0], vel)
     hz, spec = amplitude_spectrum(vel, fs)
 
     def axes(values: np.ndarray) -> dict[str, list[float]]:
         return {k: np.round(values[:, i], 4).tolist() for i, k in enumerate("xyz")}
 
+    stats = {
+        k: {
+            name: round(float(value), 4)
+            for name, value in (
+                ("min", vel[:, i].min()),
+                ("max", vel[:, i].max()),
+                ("mean", vel[:, i].mean()),
+                ("rms", np.sqrt(np.mean(vel[:, i] ** 2))),
+            )
+        }
+        for i, k in enumerate("xyz")
+    }
     return {
         "sample_rate_hz": round(float(fs), 1),
-        "time": {"t": np.round(t[head], 4).tolist(), **axes(vel[head])},
+        "stats": stats,  # from every sample, not from the reduced waveform
+        "time": {"t": np.round(wave_t, 4).tolist(), **axes(wave)},
         "spectrum": {"hz": np.round(hz, 3).tolist(), **axes(spec)},
     }

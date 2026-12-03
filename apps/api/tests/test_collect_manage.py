@@ -50,15 +50,22 @@ def url(sample_id: int, name: str = "run.csv") -> str:
     return f"{API}/collect/files/{name}/recordings/{sample_id}"
 
 
-def test_preview_has_time_slice_and_spectrum_of_that_recording(client):
+def test_preview_has_whole_waveform_and_spectrum_of_that_recording(client):
     body = client.get(url(2) + "/preview").json()
     assert body["sample_rate_hz"] == pytest.approx(FS, rel=0.01)
-    assert len(body["time"]["t"]) == 1000 and max(body["time"]["x"]) == pytest.approx(5.0, abs=0.05)
+    x = body["stats"]["x"]
+    assert x["max"] == pytest.approx(5.0, abs=0.01) and x["min"] == pytest.approx(-5.0, abs=0.01)
+    assert x["mean"] == pytest.approx(0.0, abs=0.01) and x["rms"] == pytest.approx(5.0 / np.sqrt(2), abs=0.01)
+    assert body["stats"]["y"] == {"min": 0.0, "max": 0.0, "mean": 0.0, "rms": 0.0}
+    wave = body["time"]
+    assert len(wave["t"]) == len(wave["x"]) == 2000 and wave["t"] == sorted(wave["t"])
+    assert wave["t"][0] == 0 and wave["t"][-1] == pytest.approx(6.0, abs=0.01)  # the whole 6 s recording
+    assert max(wave["x"]) == pytest.approx(5.0, abs=0.05) and min(wave["x"]) == pytest.approx(-5.0, abs=0.05)
     spec = body["spectrum"]
     peak = int(np.argmax(spec["x"]))
     assert spec["hz"][peak] == pytest.approx(TONE_HZ, abs=0.3)
     assert spec["x"][peak] == pytest.approx(5.0, rel=0.2)
-    assert max(spec["hz"]) <= 260
+    assert 199 < max(spec["hz"]) <= 200
     assert client.get(url(99) + "/preview").status_code == 404
     assert client.get(url(1, "missing.csv") + "/preview").status_code == 404
 
