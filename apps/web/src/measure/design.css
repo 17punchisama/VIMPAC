@@ -255,6 +255,9 @@ td.vz-delta { display: table-cell; font-size: 13px; }
 .vz-progress progress { width: 100%; height: 8px; accent-color: var(--blue); }
 .vz-help { margin: 0; padding-left: 1.2em; font-size: 13px; color: var(--ink-2); line-height: 1.7; }
 
+.vz-tick { display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap); min-height: var(--tap); cursor: pointer; }
+.vz-tick input { width: 20px; height: 20px; accent-color: var(--blue); }
+
 /* settings */
 .vz-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; margin: 0; font-size: 14px; }
 .vz-facts dt { color: var(--ink-3); }

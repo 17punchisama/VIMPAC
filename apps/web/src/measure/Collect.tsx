@@ -4,6 +4,7 @@ import { useApi } from '../hooks';
 import type { CollectProgress } from './api';
 import { useMeasure } from './context';
 import { clock, shortDate, withCsv } from './format';
+import { RecordingPreview } from './RecordingPreview';
 import { ErrorNote, PageHeader } from './Shell';
 import { COLLECT_LABELS, type CollectFile, type CollectHandle, type CollectLabel } from './types';
 
@@ -14,6 +15,7 @@ const LABEL_STYLE: Record<CollectLabel, { bg: string; ink: string; bar: string }
   OTHERS: { bg: '#EEF1F6', ink: '#3A4358', bar: '#C3CAD6' },
 };
 const LOW_COUNT = 5;
+const idOf = (f: CollectFile) => `${f.filename}#${f.sampleId}`;
 // NOISE is picked like a label, but records a noise profile (motor off) instead of a training CSV.
 const CHOICES = [...COLLECT_LABELS, 'NOISE'] as const;
 
@@ -36,13 +38,17 @@ export function Collect() {
   const [done, setDone] = useState<CollectFile | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const handle = useRef<CollectHandle | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<ApiError | null>(null);
 
   useEffect(() => () => handle.current?.cancel(), []);
 
   if (profile.data && profile.data.role !== 'super_admin') {
     return (
       <>
-        <PageHeader title="Collect training data" subtitle="Record X/Y/Z signals to CSV files with a machine-condition label, for training 1D-CNN and XGBoost" />
+        <PageHeader title="Data collection" subtitle="Record X/Y/Z signals to CSV files with a machine-condition label, for training 1D-CNN and XGBoost" />
         <p className="vz-note vz-note--bad" role="alert">
           This page is for Super admins only
         </p>
@@ -100,6 +106,33 @@ export function Collect() {
     }
   };
 
+  const files = over.data?.files ?? [];
+  const latest = done ?? files[0];
+  const chosen = files.filter((f) => selected.includes(idOf(f)));
+  const busy = deleting || (phase !== 'idle' && phase !== 'done'); // the recorder is writing these files
+  const choose = (ids: string[]) => {
+    setSelected(ids);
+    setConfirming(false);
+    setDeleteError(null);
+  };
+  const removeChosen = async () => {
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      for (const f of chosen) {
+        await measure.deleteRecording(f);
+        if (done && idOf(done) === idOf(f)) reset();
+      }
+      setSelected([]);
+    } catch (e) {
+      setDeleteError(e instanceof ApiError ? e : new ApiError('network', 0, String(e)));
+    } finally {
+      setConfirming(false);
+      setDeleting(false);
+      over.reload();
+    }
+  };
+
   const stepNow = phase === 'idle' || phase === 'preparing' ? 0 : phase === 'ready' ? 1 : phase === 'recording' ? 2 : 3;
   const total = over.data ? Object.values(over.data.counts).reduce((a, b) => a + b, 0) : 0;
   const maxCount = over.data ? Math.max(1, ...Object.values(over.data.counts)) : 1;
@@ -110,7 +143,7 @@ export function Collect() {
 
   return (
     <>
-      <PageHeader title="Collect training data" subtitle="Record X/Y/Z signals to CSV files with a machine-condition label, for training 1D-CNN and XGBoost">
+      <PageHeader title="Data collection" subtitle="Record X/Y/Z signals to CSV files with a machine-condition label, for training 1D-CNN and XGBoost">
         <span className="vz-tag vz-tag--gold">Super admin only</span>
       </PageHeader>
       {measure.mode === 'mock' && (
@@ -243,10 +276,16 @@ export function Collect() {
         </div>
       </section>
 
+      {latest && <RecordingPreview key={idOf(latest)} file={latest} />}
+
       <section className="vz-card vz-table-card" aria-labelledby="vz-files">
         <div className="vz-card__head">
           <h2 id="vz-files">Recent files</h2>
-          {measure.collectArchiveUrl ? (
+          <div className="vz-row">
+            <button type="button" className="vz-btn" disabled={busy || chosen.length === 0} onClick={() => setConfirming(true)}>
+              Delete selected ({chosen.length})
+            </button>
+            {measure.collectArchiveUrl ? (
             <a className="vz-btn" href={measure.collectArchiveUrl} download>
               Download all (.zip)
             </a>
@@ -255,11 +294,37 @@ export function Collect() {
               Download all (.zip)
             </button>
           )}
+          </div>
         </div>
+        {(confirming || deleteError) && (
+          <div className="vz-inline">
+            {confirming && (
+              <div className="vz-note vz-note--warn">
+                <span>
+                  Delete {chosen.length} {chosen.length > 1 ? 'recordings' : 'recording'}: {chosen.map((f) => f.filename).join(', ')}? This cannot be undone.
+                </span>
+                <div className="vz-row">
+                  <button type="button" className="vz-btn vz-btn--primary" disabled={busy} onClick={() => void removeChosen()}>
+                    Yes, delete
+                  </button>
+                  <button type="button" className="vz-btn" disabled={deleting} onClick={() => setConfirming(false)}>
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+            {deleteError && <ErrorNote error={deleteError} />}
+          </div>
+        )}
         <div className="vz-scroll">
           <table className="vz-table">
             <thead>
               <tr>
+                <th scope="col">
+                  <label className="vz-tick">
+                    <input type="checkbox" aria-label="Select all recordings" checked={files.length > 0 && chosen.length === files.length} disabled={busy || files.length === 0} onChange={(e) => choose(e.target.checked ? files.map(idOf) : [])} />
+                  </label>
+                </th>
                 <th scope="col">File</th>
                 <th scope="col">Label</th>
                 <th scope="col">Machine</th>
@@ -270,8 +335,19 @@ export function Collect() {
               </tr>
             </thead>
             <tbody>
-              {(over.data?.files ?? []).map((f) => (
-                <tr key={`${f.filename}-${f.at}`}>
+              {files.map((f) => (
+                <tr key={idOf(f)}>
+                  <td>
+                    <label className="vz-tick">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${f.filename} recorded ${shortDate(f.at)} ${clock(f.at)}`}
+                        checked={selected.includes(idOf(f))}
+                        disabled={busy}
+                        onChange={(e) => choose(e.target.checked ? [...selected, idOf(f)] : selected.filter((x) => x !== idOf(f)))}
+                      />
+                    </label>
+                  </td>
                   <td className="vz-mono">{f.filename}</td>
                   <td>
                     <span className="vz-pill vz-pill--sm" style={{ background: LABEL_STYLE[f.label].bg, color: LABEL_STYLE[f.label].ink }}>

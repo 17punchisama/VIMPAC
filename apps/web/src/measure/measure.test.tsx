@@ -242,7 +242,20 @@ describe('collect', () => {
     mount('#/collect', createMockMeasureApi({ role: 'user' }));
     await login();
     expect(await screen.findByRole('alert')).toHaveTextContent('This page is for Super admins only');
-    expect(screen.queryByRole('link', { name: 'Collect training data' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Data collection' })).toBeNull();
+  });
+
+  it('previews the latest recording and deletes selected ones after confirming', async () => {
+    mount('#/collect');
+    await login();
+    expect(await screen.findByRole('img', { name: 'Time domain graph' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'FFT domain graph' })).toBeInTheDocument();
+    const remove = screen.getByRole('button', { name: 'Delete selected (0)' });
+    expect(remove).toBeDisabled();
+    await userEvent.click(screen.getAllByRole('checkbox', { name: /^Select .*\.csv/ })[0]);
+    await userEvent.click(screen.getByRole('button', { name: 'Delete selected (1)' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, delete' }));
+    await waitFor(() => expect(screen.getByText(/Files per label · 31 files/)).toBeInTheDocument());
   });
 
   it('refuses an out-of-range duration', async () => {

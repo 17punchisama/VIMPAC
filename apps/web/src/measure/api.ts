@@ -11,6 +11,7 @@ import type {
   CollectLabel,
   CollectRunState,
   CollectOverview,
+  CollectPreview,
   DeviceCard,
   DeviceDetails,
   LiveFrame,
@@ -52,6 +53,8 @@ export interface MeasureApi {
   startLive(setup: MachineSetup, onFrame: (f: LiveFrame) => void, onError?: (e: ApiError) => void): LiveHandle;
   collectMachines(): Promise<CollectMachine[]>;
   collectOverview(): Promise<CollectOverview>;
+  collectPreview(file: CollectFile): Promise<CollectPreview>;
+  deleteRecording(file: CollectFile): Promise<void>;
   startCollect(cfg: CollectConfig, cb: CollectCallbacks): CollectHandle;
   /** URL of the zip with every recording, or null when the mode cannot download. */
   collectArchiveUrl: string | null;
@@ -195,6 +198,8 @@ export const realMeasureApi: MeasureApi = {
     for (const [k, n] of Object.entries(o.counts)) counts[toLabel(k)] += n;
     return { files: o.recordings.map(toFile), counts };
   },
+  collectPreview: (f) => request<CollectPreview>('GET', `${recordingPath(f)}/preview`),
+  deleteRecording: (f) => request('DELETE', recordingPath(f)),
   collectArchiveUrl: '/api/v1/collect/archive.zip',
   startCollect: realStartCollect,
   network: async () => toOverview(await request<OverviewDto>('GET', '/network/overview')),
@@ -243,8 +248,11 @@ interface AuditDto {
   detail: string | null;
 }
 
+const recordingPath = (f: CollectFile) => `/collect/files/${encodeURIComponent(f.filename)}/recordings/${f.sampleId}`;
+
 interface RecordingDto {
   filename: string;
+  sample_id: number;
   label: string;
   machine?: string | null;
   duration_s: number;
@@ -260,6 +268,7 @@ const toLabel = (raw: string): CollectLabel => {
 
 const toFile = (r: RecordingDto): CollectFile => ({
   filename: r.filename,
+  sampleId: r.sample_id,
   label: toLabel(r.label),
   machineName: r.machine || '—',
   durationSec: Math.round(r.duration_s),

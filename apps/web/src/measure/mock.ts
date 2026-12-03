@@ -11,6 +11,7 @@ import {
   type CollectHandle,
   type CollectLabel,
   type CollectOverview,
+  type CollectPreview,
   type DeviceCard,
   type DeviceDetails,
   type LiveFrame,
@@ -157,12 +158,26 @@ export function liveFrame(setup: MachineSetup, level: number, elapsedSec: number
 
 // ---------- the mock API ----------
 const COLLECT_SEED: CollectFile[] = [
-  { filename: 'normal_mtrA_01.csv', label: 'NORMAL', machineName: 'Motor A', durationSec: 60, rows: 59812, sizeMb: 1.9, at: '2026-11-29T07:20:00Z' },
-  { filename: 'unbal_mtrC_50g.csv', label: 'UNBALANCE', machineName: 'Motor C', durationSec: 60, rows: 59790, sizeMb: 1.9, at: '2026-11-29T07:05:00Z' },
-  { filename: 'loose_mtrB_bolt.csv', label: 'LOOSENESS', machineName: 'Motor B', durationSec: 30, rows: 29904, sizeMb: 0.9, at: '2026-11-28T09:41:00Z' },
-  { filename: 'normal_mtrE_01.csv', label: 'NORMAL', machineName: 'Motor E', durationSec: 60, rows: 59811, sizeMb: 1.9, at: '2026-11-28T03:12:00Z' },
+  { sampleId: 1, filename: 'normal_mtrA_01.csv', label: 'NORMAL', machineName: 'Motor A', durationSec: 60, rows: 59812, sizeMb: 1.9, at: '2026-11-29T07:20:00Z' },
+  { sampleId: 2, filename: 'unbal_mtrC_50g.csv', label: 'UNBALANCE', machineName: 'Motor C', durationSec: 60, rows: 59790, sizeMb: 1.9, at: '2026-11-29T07:05:00Z' },
+  { sampleId: 3, filename: 'loose_mtrB_bolt.csv', label: 'LOOSENESS', machineName: 'Motor B', durationSec: 30, rows: 29904, sizeMb: 0.9, at: '2026-11-28T09:41:00Z' },
+  { sampleId: 4, filename: 'normal_mtrE_01.csv', label: 'NORMAL', machineName: 'Motor E', durationSec: 60, rows: 59811, sizeMb: 1.9, at: '2026-11-28T03:12:00Z' },
 ];
 const COUNT_SEED: Record<CollectLabel, number> = { NORMAL: 14, UNBALANCE: 9, LOOSENESS: 6, OTHERS: 3 };
+
+/** A made-up vibration at a 25 Hz running speed; `sampleId` varies the size so recordings look different. */
+function mockPreview(sampleId: number): CollectPreview {
+  const rand = rng(sampleId);
+  const amp = { x: 2 + (sampleId % 3), y: 1.2, z: 0.7 };
+  const t = Array.from({ length: 500 }, (_, i) => i / 500);
+  const hz = Array.from({ length: 261 }, (_, i) => i);
+  const wave = (a: number) => t.map((s) => a * Math.sin(2 * Math.PI * 25 * s) + 0.3 * a * Math.sin(2 * Math.PI * 50 * s) + (rand() - 0.5) * 0.4);
+  const spec = (a: number) => hz.map((f) => (f === 25 ? a : f === 50 ? 0.3 * a : rand() * 0.05));
+  return {
+    time: { t, x: wave(amp.x), y: wave(amp.y), z: wave(amp.z) },
+    spectrum: { hz, x: spec(amp.x), y: spec(amp.y), z: spec(amp.z) },
+  };
+}
 
 export interface MockMeasureOptions {
   /** wall-clock ms between live frames */
@@ -256,6 +271,13 @@ export function createMockMeasureApi(opts: MockMeasureOptions = {}): MeasureApi 
       };
     },
     collectOverview: () => delay(collect),
+    collectPreview: (f) => delay(mockPreview(f.sampleId)),
+    deleteRecording: async (f) => {
+      const i = collect.files.findIndex((x) => x.filename === f.filename && x.sampleId === f.sampleId);
+      if (i < 0) throw new ApiError('http', 404, 'recording not found', 'not_found');
+      collect.counts[collect.files[i].label] -= 1;
+      collect.files.splice(i, 1);
+    },
     collectMachines: async () => history.map((h) => ({ id: h.machine.id, name: h.machine.name })),
     collectArchiveUrl: null,
     startCollect(cfg: CollectConfig, cb): CollectHandle {
@@ -275,6 +297,7 @@ export function createMockMeasureApi(opts: MockMeasureOptions = {}): MeasureApi 
               if (cfg.noise) return cb.onDone(null);
               const name = history.find((h) => h.machine.id === cfg.machineId)?.machine.name ?? cfg.machineId;
               const file: CollectFile = {
+                sampleId: Date.now(),
                 filename: cfg.filename.toLowerCase().endsWith('.csv') ? cfg.filename : `${cfg.filename}.csv`,
                 label: cfg.label,
                 machineName: name,

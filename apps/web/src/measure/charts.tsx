@@ -1,7 +1,8 @@
 import { ZONES, ZONE_ORDER, type Limits, type Zone } from './iso';
 import type { LiveFrame, MotorPeak } from './types';
 
-export const AXIS_COLOR = { x: '#0F1B33', y: '#C9A227', z: '#1F5BFF' } as const;
+/** X, Y, Z = red, green, blue (each at least 3:1 against white). */
+export const AXIS_COLOR = { x: '#D32F2F', y: '#2E7D32', z: '#1F5BFF' } as const;
 export type AxisKey = keyof typeof AXIS_COLOR;
 
 export function ZonePill({ zone, text }: { zone: Zone; text?: string }) {
@@ -207,6 +208,42 @@ export function SpectrumChart({ frame, shown, peaks }: { frame: LiveFrame; shown
             <polyline key={k} fill="none" stroke={AXIS_COLOR[k]} strokeWidth="1.6" points={hz.map((f, i) => `${X(f).toFixed(1)},${Y(frame.spectrum[k][i]).toFixed(1)}`).join(' ')} />
           ),
       )}
+    </svg>
+  );
+}
+
+/** Three axes against time or frequency. `signed` centres zero (waveform); otherwise zero is the baseline. */
+export function SignalChart({ label, xs, series, shown, unit, signed = false }: { label: string; xs: number[]; series: Record<AxisKey, number[]>; shown: Record<AxisKey, boolean>; unit: string; signed?: boolean }) {
+  const W = 720;
+  const H = 220;
+  const L = 48;
+  const keys = (['x', 'y', 'z'] as AxisKey[]).filter((k) => shown[k]);
+  const peak = keys.reduce((m, k) => series[k].reduce((a, v) => Math.max(a, Math.abs(v)), m), 0) * 1.1 || 1;
+  const x0 = xs[0] ?? 0;
+  const span = (xs[xs.length - 1] ?? 1) - x0 || 1;
+  const X = (v: number) => L + ((W - L - 16) * (v - x0)) / span;
+  const base = signed ? H / 2 : H - 6;
+  const Y = (v: number) => base - ((base - 10) * v) / peak;
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => x0 + span * f);
+  const digits = peak < 10 ? 2 : 0;
+  return (
+    <svg viewBox={`0 0 ${W} ${H + 20}`} width="100%" role="img" aria-label={label}>
+      <line x1={L} x2={W - 16} y1={base} y2={base} stroke="#D9DEE7" />
+      <g fontSize="11" fill="#6B7487">
+        <text x={L - 6} y={14} textAnchor="end">{peak.toFixed(digits)}</text>
+        <text x={L - 6} y={base + 4} textAnchor="end">0</text>
+        {signed && (
+          <text x={L - 6} y={H - 4} textAnchor="end">-{peak.toFixed(digits)}</text>
+        )}
+        {ticks.map((v) => (
+          <text key={v} x={X(v)} y={H + 16} textAnchor="middle">
+            {Number(v.toFixed(span < 10 ? 2 : 0))} {unit}
+          </text>
+        ))}
+      </g>
+      {keys.map((k) => (
+        <polyline key={k} fill="none" stroke={AXIS_COLOR[k]} strokeWidth="1.2" strokeLinejoin="round" points={xs.map((v, i) => `${X(v).toFixed(1)},${Y(series[k][i]).toFixed(1)}`).join(' ')} />
+      ))}
     </svg>
   );
 }

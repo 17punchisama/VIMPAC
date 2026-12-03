@@ -116,12 +116,21 @@ export interface CollectConfig {
 
 export interface CollectFile {
   filename: string;
+  /** identifies the recording inside its CSV file (a file can hold several) */
+  sampleId: number;
   label: CollectLabel;
   machineName: string;
   durationSec: number;
   rows: number;
   sizeMb: number;
   at: string;
+}
+
+export interface CollectPreview {
+  /** first second of the recording: t in s, x/y/z velocity in mm/s */
+  time: { t: number[]; x: number[]; y: number[]; z: number[] };
+  /** whole recording: x/y/z amplitude (peak mm/s) per frequency */
+  spectrum: { hz: number[]; x: number[]; y: number[]; z: number[] };
 }
 
 export interface CollectOverview {

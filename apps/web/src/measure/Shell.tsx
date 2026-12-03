@@ -100,7 +100,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
               <NavLink href="#/diagnosis" icon="scan" current={name === 'diagnosis'}>Fault diagnosis</NavLink>
               <NavLink href="#/history" icon="clock" current={name === 'history'}>Measurement history</NavLink>
               {admin && (
-                <NavLink href="#/collect" icon="flask" current={name === 'collect'}>Collect training data</NavLink>
+                <NavLink href="#/collect" icon="flask" current={name === 'collect'}>Data collection</NavLink>
               )}
             </nav>
           </div>
