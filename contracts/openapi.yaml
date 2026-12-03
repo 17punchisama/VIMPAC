@@ -707,8 +707,9 @@ paths:
     get:
       tags: [collect]
       summary: |
-        Graph data of one recording: velocity over its first second (time domain) and the amplitude spectrum of the
-        whole recording (FFT domain, peak mm/s, Hann window, up to 260 Hz).
+        Graph data of one recording: velocity over its whole duration (time domain, reduced to at most 2000 points
+        that keep each interval's minimum and maximum) and the amplitude spectrum of the whole recording (FFT domain,
+        peak mm/s, Hann window, up to 200 Hz).
       parameters:
         - {name: name, in: path, required: true, schema: {type: string, maxLength: 80}}
         - {name: sampleId, in: path, required: true, schema: {type: integer}}
@@ -1011,14 +1012,29 @@ components:
         recorded_at: {type: string, format: date-time}
         clock_plausible: {type: boolean, description: false when the Pi clock was not synced (no RTC), recorded_at is then not a real time}
         rms_mms: {type: array, items: {type: number}, minItems: 3, maxItems: 3}
+    CollectAxisStats:
+      type: object
+      required: [min, max, mean, rms]
+      properties:
+        min: {type: number}
+        max: {type: number}
+        mean: {type: number}
+        rms: {type: number}
     CollectPreview:
       type: object
-      required: [sample_rate_hz, time, spectrum]
+      required: [sample_rate_hz, stats, time, spectrum]
       properties:
         sample_rate_hz: {type: number}
+        stats:
+          type: object
+          description: 'Velocity (mm/s) of every sample of the recording, per axis'
+          properties:
+            x: {$ref: '#/components/schemas/CollectAxisStats'}
+            y: {$ref: '#/components/schemas/CollectAxisStats'}
+            z: {$ref: '#/components/schemas/CollectAxisStats'}
         time:
           type: object
-          description: 't in seconds from the start of the recording; x, y, z velocity in mm/s'
+          description: 't in seconds from the start of the recording; x, y, z velocity in mm/s. Above 2000 samples the points come in (minimum, maximum) pairs per interval'
           properties:
             t: {type: array, items: {type: number}}
             x: {type: array, items: {type: number}}
