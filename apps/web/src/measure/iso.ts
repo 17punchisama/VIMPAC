@@ -9,10 +9,25 @@ export type Limits = [number, number, number];
 
 export const BASE_LABEL: Record<Base, string> = { rigid: 'Rigid base', flex: 'Flexible base' };
 
+/** ISO 10816-1 Annex B, Class I (small machines): one set of limits, whatever the base. */
+const SMALL_MAX_KW = 15;
+/** ISO 10816-3: Group 2 is above 15 kW up to 300 kW, Group 1 is above that. */
+const GROUP2_MAX_KW = 300;
+
+/** Whether the base type changes the limits for this motor power. */
+export const baseMatters = (kw: number) => kw > SMALL_MAX_KW;
+
 export function isoLimits(kw: number, base: Base): Limits {
-  const big = kw > 15;
-  if (big) return base === 'rigid' ? [2.3, 4.5, 7.1] : [3.5, 7.1, 11];
-  return base === 'rigid' ? [1.4, 2.8, 4.5] : [2.3, 4.5, 7.1];
+  if (!baseMatters(kw)) return [0.71, 1.8, 4.5];
+  if (kw <= GROUP2_MAX_KW) return base === 'rigid' ? [1.4, 2.8, 4.5] : [2.3, 4.5, 7.1];
+  return base === 'rigid' ? [2.3, 4.5, 7.1] : [3.5, 7.1, 11];
+}
+
+/** The standard and class the limits come from, with the base only where it was used. */
+export function standardText(kw: number, base: Base): string {
+  if (!baseMatters(kw)) return 'ISO 10816-1 Class I (up to 15 kW)';
+  const group = kw <= GROUP2_MAX_KW ? 'Group 2 (15–300 kW)' : 'Group 1 (above 300 kW)';
+  return `ISO 10816-3 ${group} · ${BASE_LABEL[base]}`;
 }
 
 export function zoneOf(v: number, limits: Limits): Zone {
@@ -31,8 +46,8 @@ export const ZONE_ORDER: Zone[] = ['A', 'B', 'C', 'D'];
 /** Text for the "criteria that will be used" card in the setup form. */
 export function classText(kw: number | null, base: Base, custom: number | null): string {
   if (custom) return `Using custom limit ${custom} mm/s`;
-  const prefix = kw === null || Number.isNaN(kw) ? 'Enter motor power to pick a class · ' : '';
-  return `${prefix}${kw !== null && kw > 15 ? 'Class 15–300 kW' : 'Class ≤ 15 kW'} · ${BASE_LABEL[base]}`;
+  if (kw === null || Number.isNaN(kw)) return `Enter motor power to pick a class · showing ${standardText(0, base)}`;
+  return standardText(kw, base);
 }
 
 export interface ZoneRow {

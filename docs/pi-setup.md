@@ -4,7 +4,7 @@
 ไม่ต้องซื้อโดเมน ไม่ต้องใช้ Cloudflare (ดู `docs/decisions/0009-lan-hotspot-mode.md`)
 
 สิ่งที่ไม่ใช้อีกแล้ว: `webapp.py` (Flask พอร์ต 5000), `rawtocsv.py`, venv `project` ของระบบเก่า
-การเก็บข้อมูลฝึกโมเดลทำผ่านหน้า **Collect training data** ของเว็บใหม่ (ไฟล์อยู่ใน volume `/data/collect` ของ container)
+การเก็บข้อมูลฝึกโมเดลทำผ่านหน้า **Data collection** ของเว็บใหม่ (ไฟล์อยู่ใน volume `/data/collect` ของ container)
 
 ## ลำดับที่ทำครั้งเดียว (SSH เข้า Pi)
 
@@ -96,13 +96,16 @@ sudo reboot
 ผู้ใช้ `super_admin` คนแรกยังต้องสร้างด้วย `bash scripts/lan.sh create-user <ชื่อ>`
 
 ## เก็บข้อมูลฝึกโมเดล
-1. เข้าเว็บ → เมนู **Collect training data**
+1. เข้าเว็บ → เมนู **Data collection**
 2. เลือกป้ายและระยะเวลา (5–600 วินาที) กด **Start** ตอน **มอเตอร์ยังปิด** และเซ็นเซอร์ติดแน่นนิ่ง (ระบบปรับแกนตามแรงโน้มถ่วง ~3 วินาที)
 3. เปิดมอเตอร์ให้คงที่ แล้วกด **Record**
 4. ครบเวลา ระบบตรวจคุณภาพ (อ่านพลาด/ข้อมูลขาดเกินเกณฑ์ = ไม่บันทึกไฟล์) แล้วเพิ่มลงไฟล์ CSV
 5. เลือกป้าย **NOISE** = บันทึกตอนเครื่องดับ (อย่างน้อย 20 วินาที) เพื่อสร้างโปรไฟล์ลดสัญญาณรบกวน (ไม่สร้าง CSV) ทำครั้งเดียวหลังติดเซ็นเซอร์ ก่อนเก็บข้อมูลจริง
    โปรไฟล์นี้ใช้กับการเก็บข้อมูลและการวัดสดอัตโนมัติ
 6. ปุ่ม **Download all (.zip)** ได้ CSV ทุกไฟล์ + `.meta.jsonl` (rate จริง, coverage, RMS) นำไปใช้กับ `prototype/train_all.py` ต่อ
+
+ใต้ฟอร์มมี **Recent graph preview** (ค่า Min/Max/Average/RMS, กราฟ Time domain ตลอดช่วงที่บันทึก, FFT ถึง 200 Hz และสรุปความถี่ที่มีพีคเกิน threshold ที่ตั้งเอง ของรอบล่าสุด) ในตาราง **Recent files** ติ๊กเลือกแล้วกด **Delete selected** ได้
+การลบเป็นรายรอบการบันทึก: ไฟล์ CSV ที่มีหลายรอบจะเหลือรอบอื่นไว้ ลบแล้วกู้คืนไม่ได้
 
 รูปแบบ CSV เหมือนเดิม: `timestamp,vx_mms,vy_mms,vz_mms,sample_id,label` (label ตัวพิมพ์เล็ก เช่น `normal`, `unbalance`, `looseness`)
 Pi ไม่มี RTC: `clock_plausible` ใน `.meta.jsonl` เป็น `false` เมื่อเวลาเครื่องยังไม่ sync (`recorded_at` ไม่ใช่เวลาจริง)
@@ -143,5 +146,5 @@ cd ~/VIMPAC && git pull && bash scripts/lan.sh up
   โค้ดผ่านเทสต์ด้วย bus จำลอง นาฬิกาจำลอง และไฟล์โมเดลจริงบนคอมพิวเตอร์เท่านั้น
 - เว็บใช้ HTTP (ADR 0009) ยังไม่มี HTTPS ในโหมดนี้
 - โมเดลที่ติดมาแยกได้แค่ normal/abnormal จนกว่าจะเทรน 4 คลาสด้วยข้อมูลจริง (`docs/ml-training.md`)
-- ตัวตรวจความผิดปกติแบบต่อเนื่อง (baseline, events ของ `/machines/...`) ยังไม่ต่อกับเซนเซอร์ และหน้าเว็บเดิมของส่วนนี้ถูกถอดออกแล้ว (API ฝั่ง backend ยังอยู่) ตอนนี้ใช้งานจริงผ่านเมนู Measure & ISO / Fault diagnosis / Collect training data / Network
+- ตัวตรวจความผิดปกติแบบต่อเนื่อง (baseline, events ของ `/machines/...`) ยังไม่ต่อกับเซนเซอร์ และหน้าเว็บเดิมของส่วนนี้ถูกถอดออกแล้ว (API ฝั่ง backend ยังอยู่) ตอนนี้ใช้งานจริงผ่านเมนู Measure & ISO / Fault diagnosis / Data collection / Network
 - สลับ Wi-Fi/hotspot จากเว็บใช้ `nmcli` ผ่านบริการฝั่ง host ซึ่งยังไม่เคยรันบน Pi (`nmcli --ask` อ่านรหัสจาก stdin ได้ไหม ต้องยืนยัน)

@@ -41,22 +41,28 @@ beforeEach(() => {
 });
 
 describe('ISO zones', () => {
-  it('picks limits by power and base', () => {
-    expect(isoLimits(7.5, 'rigid')).toEqual([1.4, 2.8, 4.5]);
-    expect(isoLimits(11, 'flex')).toEqual([2.3, 4.5, 7.1]);
-    expect(isoLimits(22, 'rigid')).toEqual([2.3, 4.5, 7.1]);
-    expect(isoLimits(22, 'flex')).toEqual([3.5, 7.1, 11]);
+  it('uses one set of limits up to 15 kW, whatever the base', () => {
+    expect(isoLimits(0.37, 'rigid')).toEqual([0.71, 1.8, 4.5]);
+    expect(isoLimits(15, 'flex')).toEqual([0.71, 1.8, 4.5]);
+  });
+
+  it('picks ISO 10816-3 limits by group and base above 15 kW', () => {
+    expect(isoLimits(22, 'rigid')).toEqual([1.4, 2.8, 4.5]);
+    expect(isoLimits(300, 'flex')).toEqual([2.3, 4.5, 7.1]);
+    expect(isoLimits(315, 'rigid')).toEqual([2.3, 4.5, 7.1]);
+    expect(isoLimits(315, 'flex')).toEqual([3.5, 7.1, 11]);
   });
 
   it('classifies on the boundary into the worse zone', () => {
-    const l = isoLimits(7.5, 'rigid');
+    const l = isoLimits(22, 'rigid');
     expect([1.39, 1.4, 2.79, 2.8, 4.49, 4.5].map((v) => zoneOf(v, l))).toEqual(['A', 'B', 'B', 'C', 'C', 'D']);
   });
 
   it('describes the criteria rows, with a custom limit as pass/over', () => {
     expect(zoneRows([1.4, 2.8, 4.5], null).map((r) => r.range)).toEqual(['< 1.4', '1.4 – 2.8', '2.8 – 4.5', '≥ 4.5']);
     expect(zoneRows([1.4, 2.8, 4.5], 3).map((r) => r.z)).toEqual(['Pass', 'Over']);
-    expect(classText(20, 'flex', null)).toContain('15–300 kW');
+    expect(classText(20, 'flex', null)).toContain('ISO 10816-3 Group 2');
+    expect(classText(7.5, 'flex', null)).toBe('ISO 10816-1 Class I (up to 15 kW)');
     expect(classText(null, 'rigid', null)).toContain('Enter motor power');
   });
 
@@ -88,7 +94,7 @@ describe('mock data', () => {
     expect(h.map((x) => x.machine.id)).toEqual(['MTR-C', 'MTR-B', 'MTR-E', 'MTR-A']);
     expect(h[0].sessions).toHaveLength(9);
     const zones = h.map((x) => zoneOf(x.sessions[8].rms, isoLimits(x.machine.kw, x.machine.base)));
-    expect(zones).toEqual(['D', 'B', 'B', 'A']);
+    expect(zones).toEqual(['D', 'C', 'C', 'B']); // all four demo motors are Class I
     expect(h[0].sessions[8].cnn?.label).toBe('Unbalance');
     expect(h[3].sessions[8].cnn?.label).toBe('Normal');
   });
@@ -188,9 +194,15 @@ describe('measure', () => {
     mount('#/measure');
     await login();
     await userEvent.type(await screen.findByLabelText(/Motor power/), '22');
-    expect(screen.getByText(/Class 15–300 kW · Rigid base/)).toBeInTheDocument();
+    expect(screen.getByText(/ISO 10816-3 Group 2 \(15–300 kW\) · Rigid base/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Flexible base/ }));
-    expect(screen.getByText('< 3.5')).toBeInTheDocument();
+    expect(screen.getByText('< 2.3')).toBeInTheDocument();
+    // a small motor has one set of limits, so the base choice is off
+    const power = screen.getByLabelText(/Motor power/);
+    await userEvent.clear(power);
+    await userEvent.type(power, '7.5');
+    expect(screen.getByRole('button', { name: /Flexible base/ })).toBeDisabled();
+    expect(screen.getByText('< 0.71')).toBeInTheDocument();
   });
 
   it('runs a live measurement from a preset and saves it to the history', async () => {
@@ -242,7 +254,28 @@ describe('collect', () => {
     mount('#/collect', createMockMeasureApi({ role: 'user' }));
     await login();
     expect(await screen.findByRole('alert')).toHaveTextContent('This page is for Super admins only');
-    expect(screen.queryByRole('link', { name: 'Collect training data' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Data collection' })).toBeNull();
+  });
+
+  it('previews the latest recording and deletes selected ones after confirming', async () => {
+    mount('#/collect');
+    await login();
+    expect(await screen.findByRole('img', { name: 'Time domain graph' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'FFT domain graph' })).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Velocity statistics' })).toHaveTextContent('RMS');
+    const peaks = screen.getByRole('table', { name: 'FFT peaks' });
+    expect(peaks).toHaveTextContent('25.0 Hz');
+    const threshold = screen.getByLabelText('FFT threshold (mm/s)');
+    await userEvent.clear(threshold);
+    await userEvent.type(threshold, '100');
+    expect(screen.getByRole('table', { name: 'FFT peaks' })).not.toHaveTextContent('Hz ');
+    expect(screen.getByRole('table', { name: 'FFT peaks' })).toHaveTextContent('No peak');
+    const remove = screen.getByRole('button', { name: 'Delete selected (0)' });
+    expect(remove).toBeDisabled();
+    await userEvent.click(screen.getAllByRole('checkbox', { name: /^Select .*\.csv/ })[0]);
+    await userEvent.click(screen.getByRole('button', { name: 'Delete selected (1)' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, delete' }));
+    await waitFor(() => expect(screen.getByText(/Files per label · 31 files/)).toBeInTheDocument());
   });
 
   it('refuses an out-of-range duration', async () => {

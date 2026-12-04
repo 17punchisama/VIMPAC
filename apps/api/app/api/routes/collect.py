@@ -5,12 +5,13 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any, BinaryIO
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from fastapi.responses import FileResponse, StreamingResponse
 
 from app.api.deps import AppContext, get_ctx, require_admin, require_user
 from app.api.schemas import CollectRequest
 from app.collect.manager import CollectBusy, CollectManager, CollectState, StorageLow
+from app.collect.preview import build_preview
 from app.core.errors import ApiError
 from app.repositories import audit
 
@@ -78,6 +79,30 @@ def collect_file(
         raise ApiError(404, "not_found", "file not found")
     _audit(ctx, user, "collect.download", target=path.name)
     return FileResponse(path, media_type="text/csv", filename=path.name)
+
+
+@router.get("/collect/files/{name}/recordings/{sample_id}/preview")
+def collect_preview(name: str, sample_id: int, ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
+    mgr = _mgr(ctx)
+    path = mgr.file_path(name)
+    out = build_preview(path, sample_id) if path is not None and mgr.has_recording(name, sample_id) else None
+    if out is None:
+        raise ApiError(404, "not_found", "recording not found")
+    return out
+
+
+@router.delete("/collect/files/{name}/recordings/{sample_id}", status_code=204)
+def collect_delete(
+    name: str, sample_id: int, user: dict[str, Any] = Depends(require_user), ctx: AppContext = Depends(get_ctx)
+) -> Response:
+    try:
+        deleted = _mgr(ctx).delete_recording(name, sample_id)
+    except CollectBusy:
+        raise ApiError(409, "collect_busy", "a recording is running; delete after it finishes") from None
+    if not deleted:
+        raise ApiError(404, "not_found", "recording not found")
+    _audit(ctx, user, "collect.delete", target=f"{name}#{sample_id}")
+    return Response(status_code=204)
 
 
 def _chunks(fh: BinaryIO) -> Iterator[bytes]:

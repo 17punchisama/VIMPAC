@@ -138,7 +138,7 @@ sensor-signal (`tests/fixtures`) ขอให้ยืนยันหรือ�
 ## frontend-web → ml-anomaly / sensor-signal
 1. ดีไซน์แสดงผลทำนาย 4 คลาส: Unbalance, Foundation looseness, Normal, Others ส่วนโมเดล ONNX ที่เทรนใน `prototype/` ตอนนี้เป็น 2 คลาส (normal/abnormal) ต้องตัดสินใจว่าจะเทรนแบบ 4 คลาส (`MODE=multiclass` ใน `cnn_common.py`) หรือปรับดีไซน์ ต้องถามผู้ใช้ก่อนเปลี่ยนรูปแบบโมเดล/สัญญา feature
 2. XGBoost และ 1D-CNN ต้องส่งผลแยกกัน (probabilities ต่อคลาส) ตามที่หน้า "วัดสัญญาณ" แสดงสองการ์ด
-3. เกณฑ์ ISO ในหน้าเว็บ (`apps/web/src/measure/iso.ts`) ต้องตรงกับตารางฝั่ง `analysis` (ค่า 1.4/2.8/4.5, 2.3/4.5/7.1, 3.5/7.1/11) เป็นค่าอ้างอิง ไม่ใช่การรับรอง ISO 20816
+3. เกณฑ์ ISO ในหน้าเว็บ (`apps/web/src/measure/iso.ts`) ต้องตรงกับตารางฝั่ง `analysis` (ดูค่าใน `docs/decisions/0011-iso-vibration-limits.md`) เป็นค่าอ้างอิง ไม่ใช่การรับรอง ISO 20816
 
 ## frontend-web → ผู้ใช้
 1. ฟอนต์: ดีไซน์ต้นฉบับใช้ Google Fonts (Inter + Noto Sans Thai) แต่ระบบต้องทำงานได้โดยไม่มีอินเทอร์เน็ต หน้าเว็บจึงใช้ system font stack ต่อไป ตัวหนังสือจะต่างจากดีไซน์เล็กน้อย ถ้าต้องการฟอนต์ตรงดีไซน์ต้องอนุมัติ bundle ไฟล์ฟอนต์ (ดูข้อ 1 ด้านบน)

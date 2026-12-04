@@ -1787,6 +1787,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/collect/files/{name}/recordings/{sampleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete one recording (audited): its rows leave the CSV and its line leaves the .meta.jsonl; the other
+         *     recordings appended to the same file stay. The files are removed with their last recording.
+         *     409 collect_busy while a recording is running.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    name: string;
+                    sampleId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deleted */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/collect/files/{name}/recordings/{sampleId}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Graph data of one recording: velocity over its whole duration (time domain, reduced to at most 2000 points
+         *     that keep each interval's minimum and maximum) and the amplitude spectrum of the whole recording (FFT domain,
+         *     peak mm/s, Hann window, up to 200 Hz).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    name: string;
+                    sampleId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CollectPreview"];
+                    };
+                };
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/collect/archive.zip": {
         parameters: {
             query?: never;
@@ -2310,6 +2397,8 @@ export interface components {
         };
         CollectRecording: {
             filename: string;
+            /** @description Identifies the recording inside its CSV file */
+            sample_id: number;
             label: string;
             machine?: string | null;
             duration_s: number;
@@ -2321,6 +2410,35 @@ export interface components {
             /** @description false when the Pi clock was not synced (no RTC) */
             clock_plausible: boolean;
             rms_mms?: number[];
+        };
+        CollectAxisStats: {
+            min: number;
+            max: number;
+            mean: number;
+            rms: number;
+        };
+        CollectPreview: {
+            sample_rate_hz: number;
+            /** @description Velocity (mm/s) of every sample of the recording, per axis */
+            stats: {
+                x?: components["schemas"]["CollectAxisStats"];
+                y?: components["schemas"]["CollectAxisStats"];
+                z?: components["schemas"]["CollectAxisStats"];
+            };
+            /** @description t in seconds from the start of the recording; x, y, z velocity in mm/s. Above 2000 samples the points come in (minimum, maximum) pairs per interval */
+            time: {
+                t?: number[];
+                x?: number[];
+                y?: number[];
+                z?: number[];
+            };
+            /** @description hz and the velocity amplitude (peak mm/s) per axis */
+            spectrum: {
+                hz?: number[];
+                x?: number[];
+                y?: number[];
+                z?: number[];
+            };
         };
         CollectOverview: {
             recordings: components["schemas"]["CollectRecording"][];

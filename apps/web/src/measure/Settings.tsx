@@ -22,6 +22,7 @@ const ACTION_TEXT: Record<string, string> = {
   'auth.change_password': 'Changed own password',
   'auth.unlock': 'Sign-in wait cleared',
   'auth.revoke_sessions': 'Signed out everywhere',
+  'collect.delete': 'Deleted recording',
   'users.create': 'Added user',
   'users.delete': 'Deleted user',
   'users.set_role': 'Changed role',

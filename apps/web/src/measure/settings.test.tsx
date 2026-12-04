@@ -54,7 +54,7 @@ describe('settings', () => {
   it('records noise through the NOISE label, without a checkbox', async () => {
     await open('#/collect');
     const group = await screen.findByRole('group', { name: 'Machine condition label' });
-    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: /noise/i })).toBeNull();
     await userEvent.click(within(group).getByRole('button', { name: 'NOISE' }));
     expect(screen.getByText('NOISE writes no CSV file')).toBeInTheDocument();
     const duration = screen.getByLabelText('Duration (seconds)');

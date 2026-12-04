@@ -689,6 +689,37 @@ paths:
             text/csv:
               schema: {type: string}
         '404': {$ref: '#/components/responses/Error'}
+  /collect/files/{name}/recordings/{sampleId}:
+    delete:
+      tags: [collect]
+      summary: |
+        Delete one recording (audited): its rows leave the CSV and its line leaves the .meta.jsonl; the other
+        recordings appended to the same file stay. The files are removed with their last recording.
+        409 collect_busy while a recording is running.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string, maxLength: 80}}
+        - {name: sampleId, in: path, required: true, schema: {type: integer}}
+      responses:
+        '204': {description: Deleted}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /collect/files/{name}/recordings/{sampleId}/preview:
+    get:
+      tags: [collect]
+      summary: |
+        Graph data of one recording: velocity over its whole duration (time domain, reduced to at most 2000 points
+        that keep each interval's minimum and maximum) and the amplitude spectrum of the whole recording (FFT domain,
+        peak mm/s, Hann window, up to 200 Hz).
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string, maxLength: 80}}
+        - {name: sampleId, in: path, required: true, schema: {type: integer}}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CollectPreview'}
+        '404': {$ref: '#/components/responses/Error'}
   /collect/archive.zip:
     get:
       tags: [collect]
@@ -969,9 +1000,10 @@ components:
         result: {oneOf: [{$ref: '#/components/schemas/CollectRecording'}, {type: 'null'}], description: Set in state done}
     CollectRecording:
       type: object
-      required: [filename, label, duration_s, rows, size_bytes, recorded_at, clock_plausible]
+      required: [filename, sample_id, label, duration_s, rows, size_bytes, recorded_at, clock_plausible]
       properties:
         filename: {type: string}
+        sample_id: {type: integer, description: Identifies the recording inside its CSV file}
         label: {type: string}
         machine: {type: [string, 'null']}
         duration_s: {type: number}
@@ -980,6 +1012,42 @@ components:
         recorded_at: {type: string, format: date-time}
         clock_plausible: {type: boolean, description: false when the Pi clock was not synced (no RTC), recorded_at is then not a real time}
         rms_mms: {type: array, items: {type: number}, minItems: 3, maxItems: 3}
+    CollectAxisStats:
+      type: object
+      required: [min, max, mean, rms]
+      properties:
+        min: {type: number}
+        max: {type: number}
+        mean: {type: number}
+        rms: {type: number}
+    CollectPreview:
+      type: object
+      required: [sample_rate_hz, stats, time, spectrum]
+      properties:
+        sample_rate_hz: {type: number}
+        stats:
+          type: object
+          description: 'Velocity (mm/s) of every sample of the recording, per axis'
+          properties:
+            x: {$ref: '#/components/schemas/CollectAxisStats'}
+            y: {$ref: '#/components/schemas/CollectAxisStats'}
+            z: {$ref: '#/components/schemas/CollectAxisStats'}
+        time:
+          type: object
+          description: 't in seconds from the start of the recording; x, y, z velocity in mm/s. Above 2000 samples the points come in (minimum, maximum) pairs per interval'
+          properties:
+            t: {type: array, items: {type: number}}
+            x: {type: array, items: {type: number}}
+            y: {type: array, items: {type: number}}
+            z: {type: array, items: {type: number}}
+        spectrum:
+          type: object
+          description: 'hz and the velocity amplitude (peak mm/s) per axis'
+          properties:
+            hz: {type: array, items: {type: number}}
+            x: {type: array, items: {type: number}}
+            y: {type: array, items: {type: number}}
+            z: {type: array, items: {type: number}}
     CollectOverview:
       type: object
       required: [recordings, counts]

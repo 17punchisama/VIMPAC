@@ -140,6 +140,7 @@
 .vz-chip:disabled { opacity: 0.6; cursor: not-allowed; }
 .vz-seg { display: inline-flex; gap: 4px; padding: 3px; background: #eef1f6; border-radius: 10px; flex-wrap: wrap; }
 .vz-seg button { min-height: var(--tap); padding: 0 14px; border-radius: 8px; border: 0; background: transparent; color: var(--ink-2); cursor: pointer; font-size: 13px; display: inline-flex; align-items: center; gap: 8px; }
+.vz-seg button:disabled { opacity: 0.5; cursor: not-allowed; }
 .vz-seg button[aria-pressed='true'] { background: #fff; color: var(--navy); font-weight: 600; box-shadow: 0 1px 2px rgba(15, 27, 51, 0.12); }
 .vz-seg--axes i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 .vz-seg--axes button[aria-pressed='false'] { text-decoration: line-through; }
@@ -254,6 +255,14 @@ td.vz-delta { display: table-cell; font-size: 13px; }
 .vz-progress > div { display: flex; justify-content: space-between; }
 .vz-progress progress { width: 100%; height: 8px; accent-color: var(--blue); }
 .vz-help { margin: 0; padding-left: 1.2em; font-size: 13px; color: var(--ink-2); line-height: 1.7; }
+
+.vz-tick { display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap); min-height: var(--tap); cursor: pointer; }
+.vz-tick input { width: 20px; height: 20px; accent-color: var(--blue); }
+
+.vz-axis { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.vz-axis i { width: 10px; height: 10px; border-radius: 3px; }
+.vz-peaks { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.vz-form .vz-threshold { max-width: 220px; }
 
 /* settings */
 .vz-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; margin: 0; font-size: 14px; }

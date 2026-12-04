@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useApi } from '../hooks';
 import { Sparkline, TrendChart, ZoneDonut, ZonePill } from './charts';
 import { clock, download, mmss, shortDate, toCsv } from './format';
-import { BASE_LABEL, deltaTone, formatDelta, isoLimits, ZONES, ZONE_ORDER, zoneOf, type Zone } from './iso';
+import { BASE_LABEL, baseMatters, deltaTone, formatDelta, isoLimits, ZONES, ZONE_ORDER, zoneOf, type Zone } from './iso';
 import { useMeasure } from './context';
 import { ErrorNote, PageHeader } from './Shell';
 import type { MachineHistory, Session } from './types';
@@ -126,7 +126,7 @@ export function Dashboard({ focusHistory = false }: { focusHistory?: boolean }) 
                   <span>
                     <strong>{h.machine.name}</strong>
                     <small>
-                      {h.machine.id} · {h.machine.kw} kW · {BASE_LABEL[h.machine.base]}
+                      {h.machine.id} · {h.machine.kw} kW{baseMatters(h.machine.kw) && ` · ${BASE_LABEL[h.machine.base]}`}
                     </small>
                   </span>
                   {z && <ZonePill zone={z} />}
