@@ -10,6 +10,8 @@
 #   5. creates a fallback hotspot profile (lower priority than every saved Wi-Fi): the Pi joins a known Wi-Fi when it
 #      sees one, otherwise it starts its own hotspot at 10.42.0.1, and http://vimpac.local still works there
 #   6. does NOT bring the hotspot up now (that would cut off an SSH session running over Wi-Fi)
+#   7. installs the clock fallback timer: no RTC battery + a network that blocks NTP leaves the clock days behind
+#      and Docker pulls fail on "certificate not yet valid" (docs/decisions/0012-http-time-fallback.md)
 #
 # Secrets: the hotspot password is read without echo, written only into a root-only NetworkManager keyfile (mode 600),
 # never put in argv, never printed, never stored in the repo.
@@ -35,11 +37,11 @@ if [ "$(printf '%s\n2.24.4\n' "${ver#v}" | sort -V | head -n1)" != "2.24.4" ]; t
   die "Docker Compose $ver is too old; 2.24.4 or newer is required (the compose files use !reset / !override)."
 fi
 
-say "1/6 packages"
+say "1/7 packages"
 DEBIAN_FRONTEND=noninteractive apt-get install -y avahi-daemon i2c-tools >/dev/null
 systemctl enable --now avahi-daemon >/dev/null
 
-say "2/6 I2C"
+say "2/7 I2C"
 if command -v raspi-config >/dev/null; then raspi-config nonint do_i2c 0; fi
 modprobe i2c-dev 2>/dev/null || true
 getent group i2c >/dev/null || die "no 'i2c' group on this system (enable I2C, reboot, run again)"
@@ -50,7 +52,7 @@ if grep -q '^I2C_GID=' "$env_file"; then sed -i "s/^I2C_GID=.*/I2C_GID=$i2c_gid/
 echo "I2C_GID=$i2c_gid written to $env_file"
 [ -e /dev/i2c-1 ] || echo "NOTE: /dev/i2c-1 does not exist yet; reboot once, then check: i2cdetect -y 1 (MPU6050 is usually 0x68)"
 
-say "3/6 host Wi-Fi status service"
+say "3/7 host Wi-Fi status service"
 getent group vimpac >/dev/null || groupadd --system --gid 10001 vimpac
 install -D -m 0755 "$here/vimpac-wifi-handler.sh" /usr/local/lib/vimpac/vimpac-wifi-handler.sh
 install -D -m 0644 "$here/vimpac-tmpfiles.conf" /etc/tmpfiles.d/vimpac.conf
@@ -60,14 +62,14 @@ systemd-tmpfiles --create /etc/tmpfiles.d/vimpac.conf
 systemctl daemon-reload
 systemctl enable --now vimpac-wifi.socket >/dev/null
 
-say "4/6 hostname -> vimpac (http://vimpac.local)"
+say "4/7 hostname -> vimpac (http://vimpac.local)"
 hostnamectl set-hostname vimpac
 if ! grep -q '127.0.1.1[[:space:]]*vimpac' /etc/hosts; then
   sed -i '/^127\.0\.1\.1/d' /etc/hosts
   echo "127.0.1.1 vimpac" >>/etc/hosts
 fi
 
-say "5/6 fallback hotspot ($HOTSPOT_CON)"
+say "5/7 fallback hotspot ($HOTSPOT_CON)"
 # Phones that ask DNS for vimpac.local (Android does) get the Pi's own address while on the hotspot.
 install -d -m 0755 /etc/NetworkManager/dnsmasq-shared.d
 printf 'address=/vimpac.local/%s\n' "${HOTSPOT_IP%/*}" >/etc/NetworkManager/dnsmasq-shared.d/vimpac.conf
@@ -137,7 +139,17 @@ if nmcli -t -f NAME connection show | grep -qx 'Pi5-Control'; then
   echo "NOTE: the old hotspot profile 'Pi5-Control' still exists. To avoid two hotspots run: nmcli connection modify Pi5-Control connection.autoconnect no"
 fi
 
-say "6/6 done"
+say "6/7 clock fallback (vimpac-timesync.timer)"
+install -D -m 0755 "$here/vimpac-timesync.sh" /usr/local/lib/vimpac/vimpac-timesync.sh
+install -D -m 0644 "$here/vimpac-timesync.service" /etc/systemd/system/vimpac-timesync.service
+install -D -m 0644 "$here/vimpac-timesync.timer" /etc/systemd/system/vimpac-timesync.timer
+systemctl daemon-reload
+timedatectl set-ntp true || true # NTP stays the first choice; the timer only acts while it is not synchronised
+systemctl enable --now vimpac-timesync.timer >/dev/null
+systemctl start vimpac-timesync.service || true
+timedatectl | grep -E 'Local time|System clock synchronized' || true
+
+say "7/7 done"
 cat <<EOF
 Next (see docs/pi-setup.md):
   - stop the OLD web app (webapp.py / port 5000) if it autostarts

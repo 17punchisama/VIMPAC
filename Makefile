@@ -10,6 +10,7 @@ test:
 	python -m unittest discover -s tools -p "test_*.py"
 	bash scripts/test-check-secrets.sh
 	bash scripts/test-quick-tunnel.sh
+	bash scripts/test-timesync.sh
 	cd apps/api && python -m pytest -q
 	@if command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then 	  if [ -d apps/web/node_modules ]; then cd apps/web && npm test; 	  else echo "SKIPPED web tests: apps/web/node_modules missing (run: cd apps/web && npm ci)"; fi; 	else echo "SKIPPED web tests: node/npm not found"; fi
 

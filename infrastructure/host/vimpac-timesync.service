@@ -1,0 +1,23 @@
+[Unit]
+Description=VIMPAC clock fallback over HTTP when NTP cannot sync (no RTC battery)
+Wants=network-online.target
+After=network-online.target time-sync.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/vimpac/vimpac-timesync.sh
+TimeoutStartSec=60
+# Needs CAP_SYS_TIME to set the clock and the network for curl; nothing else.
+CapabilityBoundingSet=CAP_SYS_TIME
+NoNewPrivileges=yes
+ProtectSystem=full
+# fake-hwclock keeps the last known time across power cuts; "-": fine if the file does not exist
+ReadWritePaths=-/etc/fake-hwclock.data
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
