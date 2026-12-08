@@ -80,6 +80,19 @@ describe('real measure client', () => {
     h.cancel();
   });
 
+  it('deletes one day of a machine', async () => {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push(`${init?.method} ${url}`);
+        return json({ deleted: 3 });
+      }),
+    );
+    expect(await realMeasureApi.deleteHistoryDay('MTR C', '2026-12-08')).toBe(3);
+    expect(calls).toEqual(['DELETE /api/v1/measure/machines/MTR%20C/sessions?date=2026-12-08']);
+  });
+
   it('reports a sensor error from the device as a Thai message', async () => {
     vi.useFakeTimers();
     vi.stubGlobal(

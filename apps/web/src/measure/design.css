@@ -353,3 +353,11 @@ td.vz-delta { display: table-cell; font-size: 13px; }
 .vz-motion__fig { width: 100%; max-width: 420px; height: auto; align-self: center; }
 .vz-motion__summary { font-size: 15px; color: var(--navy); }
 .vz-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: middle; }
+
+/* measurement history grouped by day */
+.vz-day th { background: #f6f7fa; text-align: left; font-weight: 500; }
+.vz-day__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.vz-day__head small { color: var(--ink-3); margin-left: 6px; }
+.vz-day .vz-note { margin-top: 10px; font-weight: 400; }
+.vz-btn--danger { color: var(--bad-ink); border-color: #f0c4bf; }
+.vz-btn--danger:hover { background: #fdf0ee; }

@@ -12,7 +12,8 @@ import { NOT_AVAILABLE_CODE, type MeasureApi } from './api';
 import { MeasureProvider } from './context';
 import { classText, deltaTone, formatDelta, isoLimits, zoneOf, zoneRows, ZONES } from './iso';
 import { buildHistory, createMockMeasureApi, liveFrame, rng } from './mock';
-import { clock, mmss, shortDate, toCsv, withCsv } from './format';
+import { clock, dayKey, dayLabel, mmss, shortDate, toCsv, withCsv } from './format';
+import { groupByDay } from './History';
 import { toSetup } from './Measure';
 import { dominant, sig } from './Motion';
 
@@ -161,8 +162,8 @@ describe('dashboard', () => {
     expect(cards).toHaveLength(4);
     expect(within(cards[0]).getByText('Zone D')).toBeInTheDocument();
     expect(screen.getByText(/In zone D since/)).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Measurement history · Motor C/ })).toBeInTheDocument();
-    expect(screen.getAllByRole('row')).toHaveLength(1 + 9);
+    expect(screen.queryByRole('heading', { name: /Measurement history/ })).not.toBeInTheDocument(); // own page now
+    expect(screen.getByRole('link', { name: 'All measurements' })).toHaveAttribute('href', '#/history');
     expect(screen.getByText('The data on this page is simulated to show the layout. It does not come from the sensor.')).toBeInTheDocument();
   });
 
@@ -170,7 +171,7 @@ describe('dashboard', () => {
     mount('#/');
     await login();
     await userEvent.click(await screen.findByRole('button', { name: /Motor A/ }));
-    expect(await screen.findByRole('heading', { name: /Measurement history · Motor A/ })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /Vibration trend · Motor A/ })).toBeInTheDocument();
     expect(screen.getByText(/No abnormal trend/)).toBeInTheDocument();
   });
 
@@ -181,6 +182,60 @@ describe('dashboard', () => {
     expect(await screen.findByText(/the API does not support it/)).toBeInTheDocument();
   });
 
+});
+
+describe('measurement history', () => {
+  it('is its own page, grouped by day, newest first', async () => {
+    mount('#/history');
+    await login();
+    expect(await screen.findByRole('heading', { name: 'Measurement history' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Dashboard' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Measurement history' })).toHaveAttribute('aria-current', 'page');
+    expect(await screen.findByRole('heading', { name: /Measurement history · Motor C/ })).toBeInTheDocument();
+    const days = screen.getAllByRole('rowgroup').filter((g) => g.getAttribute('aria-label'));
+    expect(days).toHaveLength(9); // the demo has one measurement a week
+    await userEvent.click(screen.getByRole('button', { name: /Motor A · MTR-A/ }));
+    expect(await screen.findByRole('heading', { name: /Measurement history · Motor A/ })).toBeInTheDocument();
+  });
+
+  it('deletes one day after confirming and keeps the other days', async () => {
+    const api = mount('#/history');
+    await login();
+    await screen.findByRole('heading', { name: /Measurement history · Motor C/ });
+    const before = (await api.history()).find((h) => h.machine.id === 'MTR-C')!.sessions;
+    const newestDay = dayKey(before[before.length - 1].at);
+    const group = screen.getByRole('rowgroup', { name: dayLabel(newestDay) });
+    await userEvent.click(within(group).getByRole('button', { name: 'Delete this day' }));
+    expect(within(group).getByRole('alert')).toHaveTextContent(/This cannot be undone/);
+    await userEvent.click(within(group).getByRole('button', { name: 'Cancel' }));
+    expect((await api.history()).find((h) => h.machine.id === 'MTR-C')!.sessions).toHaveLength(before.length);
+    await userEvent.click(within(group).getByRole('button', { name: 'Delete this day' }));
+    await userEvent.click(within(group).getByRole('button', { name: 'Yes, delete this day' }));
+    expect(await screen.findByText(/Deleted 1 measurement of/)).toBeInTheDocument();
+    const after = (await api.history()).find((h) => h.machine.id === 'MTR-C')!.sessions;
+    expect(after).toHaveLength(before.length - 1);
+    expect(after.some((s) => dayKey(s.at) === newestDay)).toBe(false);
+    await waitFor(() => expect(screen.queryByRole('rowgroup', { name: dayLabel(newestDay) })).not.toBeInTheDocument());
+  });
+
+  it('shows no delete button to people who are not Super admin', async () => {
+    const api = mount('#/history', createMockMeasureApi({ role: 'user' }));
+    await login();
+    await screen.findByRole('heading', { name: /Measurement history · Motor C/ });
+    expect(screen.queryByRole('button', { name: 'Delete this day' })).not.toBeInTheDocument();
+    await expect(api.deleteHistoryDay('MTR-C', '2026-12-08')).rejects.toThrow('Super admin only');
+  });
+
+  it('uses the Thai calendar day and groups sessions by it', () => {
+    expect(dayKey('2026-12-07T16:59:59Z')).toBe('2026-12-07');
+    expect(dayKey('2026-12-07T17:00:00.000Z')).toBe('2026-12-08'); // 00:00 in UTC+7
+    expect(dayLabel('2026-12-08')).toBe('Tue 8 Dec 2026');
+    const s = (at: string, rms: number) => ({ machineId: 'm', at, durationSec: 60, rms, cnn: null, by: 'a' });
+    const g = groupByDay([s('2026-12-06T03:00:00Z', 1), s('2026-12-08T02:00:00Z', 2), s('2026-12-08T05:00:00Z', 3)]);
+    expect(g.map((d) => d.day)).toEqual(['2026-12-08', '2026-12-06']);
+    expect(g[0].rows.map((r) => [r.s.rms, r.prev])).toEqual([[3, 2], [2, 1]]);
+    expect(g[1].rows[0].prev).toBeNull();
+  });
 });
 
 describe('measure', () => {

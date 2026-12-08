@@ -11,6 +11,17 @@ export const shortDate = (iso: string): string => {
   return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
 };
 
+/** Calendar day of a timestamp in device-local time (UTC+7): YYYY-MM-DD, the key used to delete a day. */
+export const dayKey = (iso: string): string => th(iso).toISOString().slice(0, 10);
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** 'YYYY-MM-DD' -> 'Tue 8 Dec 2026' */
+export const dayLabel = (day: string): string => {
+  const d = new Date(`${day}T00:00:00Z`);
+  return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+};
+
 export const clock = (iso: string): string => {
   const d = th(iso);
   return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
