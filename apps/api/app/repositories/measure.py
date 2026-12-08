@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from typing import Any
 
 from app.core.clock import now_iso
@@ -46,6 +47,33 @@ def add_session(conn: sqlite3.Connection, s: dict[str, Any], by: str, time_synce
         ),
     )
     return int(cur.lastrowid)
+
+
+DEVICE_TZ = timezone(timedelta(hours=7))  # the dashboard shows device-local time (Thailand)
+
+
+def _parse_at(at: str) -> datetime | None:
+    try:
+        dt = datetime.fromisoformat(at.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+def delete_day(conn: sqlite3.Connection, machine_id: str, day: date) -> int:
+    """Delete the machine's sessions whose time falls on `day` in UTC+7. Returns how many were deleted.
+
+    Times are compared after parsing, not as strings: `at` comes from the browser and may differ in format.
+    """
+    start = datetime.combine(day, time(), DEVICE_TZ)
+    end = start + timedelta(days=1)
+    ids = [
+        r["id"]
+        for r in conn.execute("SELECT id, at FROM measure_sessions WHERE machine_id = ?", (machine_id,)).fetchall()
+        if (t := _parse_at(r["at"])) is not None and start <= t < end
+    ]
+    conn.executemany("DELETE FROM measure_sessions WHERE id = ?", [(i,) for i in ids])
+    return len(ids)
 
 
 def history(conn: sqlite3.Connection, per_machine: int = 200) -> list[dict[str, Any]]:

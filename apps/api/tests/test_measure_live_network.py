@@ -91,6 +91,35 @@ def test_machines_and_sessions_roundtrip(make_client):
     assert c.post(f"{API}/measure/machines", json={**MACHINE, "kw": 0}).status_code == 422
 
 
+def test_delete_one_day_of_measurements(make_client):
+    c = make_client(Services())
+    sign_in(c, "boss")
+    assert c.post(f"{API}/measure/machines", json=MACHINE).status_code == 201
+    base = {"machine_id": "MTR-C", "duration_s": 60, "rms": 2.0, "cnn": None, "xgb": None}
+    # Bangkok day 2026-12-08 = 2026-12-07T17:00Z .. 2026-12-08T17:00Z
+    for at in ["2026-12-07T16:59:59Z", "2026-12-07T17:00:00.000Z", "2026-12-08T09:30:00Z", "2026-12-08T17:00:00Z"]:
+        assert c.post(f"{API}/measure/sessions", json={**base, "at": at}).status_code == 201
+    r = c.delete(f"{API}/measure/machines/MTR-C/sessions", params={"date": "2026-12-08"})
+    assert r.status_code == 200 and r.json() == {"deleted": 2}
+    left = [s["at"] for s in c.get(f"{API}/measure/history").json()[0]["sessions"]]
+    assert left == ["2026-12-07T16:59:59Z", "2026-12-08T17:00:00Z"]  # the days before and after are kept
+    assert c.delete(f"{API}/measure/machines/MTR-C/sessions", params={"date": "2026-12-08"}).json() == {"deleted": 0}
+    assert c.delete(f"{API}/measure/machines/NOPE/sessions", params={"date": "2026-12-08"}).status_code == 404
+    assert c.delete(f"{API}/measure/machines/MTR-C/sessions", params={"date": "2026-13-40"}).status_code == 422
+    assert c.delete(f"{API}/measure/machines/MTR-C/sessions").status_code == 422
+    with c.app.state.ctx.db.read() as conn:
+        row = conn.execute("SELECT action, target, detail FROM audit_log ORDER BY id DESC LIMIT 1").fetchone()
+    assert row["action"] == "measure.sessions_delete_day" and row["detail"] == "date=2026-12-08 deleted=0"
+
+
+def test_only_super_admin_deletes_measurements(make_client):
+    c = make_client(Services())
+    sign_in(c, "operator", "user")
+    assert c.post(f"{API}/measure/machines", json=MACHINE).status_code == 201
+    r = c.delete(f"{API}/measure/machines/MTR-C/sessions", params={"date": "2026-12-08"})
+    assert r.status_code == 403
+
+
 # ---------------- live: pure frame computation ----------------
 
 
