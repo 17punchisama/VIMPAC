@@ -60,20 +60,22 @@ def _parse_at(at: str) -> datetime | None:
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
-def delete_day(conn: sqlite3.Connection, machine_id: str, day: date) -> int:
-    """Delete the machine's sessions whose time falls on `day` in UTC+7. Returns how many were deleted.
+def delete_day(conn: sqlite3.Connection, machine_id: str, day: date, only_by: str | None = None) -> tuple[int, int]:
+    """Delete the machine's sessions whose time falls on `day` in UTC+7 -> (deleted, kept).
 
+    only_by: delete only the sessions saved by this user; the other sessions of the day are kept and counted.
     Times are compared after parsing, not as strings: `at` comes from the browser and may differ in format.
     """
     start = datetime.combine(day, time(), DEVICE_TZ)
     end = start + timedelta(days=1)
-    ids = [
-        r["id"]
-        for r in conn.execute("SELECT id, at FROM measure_sessions WHERE machine_id = ?", (machine_id,)).fetchall()
+    rows = [
+        r
+        for r in conn.execute("SELECT id, at, by_user FROM measure_sessions WHERE machine_id = ?", (machine_id,))
         if (t := _parse_at(r["at"])) is not None and start <= t < end
     ]
+    ids = [r["id"] for r in rows if only_by is None or r["by_user"] == only_by]
     conn.executemany("DELETE FROM measure_sessions WHERE id = ?", [(i,) for i in ids])
-    return len(ids)
+    return len(ids), len(rows) - len(ids)
 
 
 def history(conn: sqlite3.Connection, per_machine: int = 200) -> list[dict[str, Any]]:

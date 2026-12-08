@@ -100,24 +100,45 @@ def test_delete_one_day_of_measurements(make_client):
     for at in ["2026-12-07T16:59:59Z", "2026-12-07T17:00:00.000Z", "2026-12-08T09:30:00Z", "2026-12-08T17:00:00Z"]:
         assert c.post(f"{API}/measure/sessions", json={**base, "at": at}).status_code == 201
     r = c.delete(f"{API}/measure/machines/MTR-C/sessions", params={"date": "2026-12-08"})
-    assert r.status_code == 200 and r.json() == {"deleted": 2}
+    assert r.status_code == 200 and r.json() == {"deleted": 2, "kept": 0}
     left = [s["at"] for s in c.get(f"{API}/measure/history").json()[0]["sessions"]]
     assert left == ["2026-12-07T16:59:59Z", "2026-12-08T17:00:00Z"]  # the days before and after are kept
-    assert c.delete(f"{API}/measure/machines/MTR-C/sessions", params={"date": "2026-12-08"}).json() == {"deleted": 0}
+    assert c.delete(f"{API}/measure/machines/MTR-C/sessions", params={"date": "2026-12-08"}).json() == {
+        "deleted": 0,
+        "kept": 0,
+    }
     assert c.delete(f"{API}/measure/machines/NOPE/sessions", params={"date": "2026-12-08"}).status_code == 404
     assert c.delete(f"{API}/measure/machines/MTR-C/sessions", params={"date": "2026-13-40"}).status_code == 422
     assert c.delete(f"{API}/measure/machines/MTR-C/sessions").status_code == 422
     with c.app.state.ctx.db.read() as conn:
         row = conn.execute("SELECT action, target, detail FROM audit_log ORDER BY id DESC LIMIT 1").fetchone()
-    assert row["action"] == "measure.sessions_delete_day" and row["detail"] == "date=2026-12-08 deleted=0"
+    assert row["action"] == "measure.sessions_delete_day" and row["detail"] == "date=2026-12-08 deleted=0 kept=0"
 
 
-def test_only_super_admin_deletes_measurements(make_client):
+def test_a_user_deletes_only_their_own_measurements_of_a_day(make_client):
     c = make_client(Services())
-    sign_in(c, "operator", "user")
+    base = {"machine_id": "MTR-C", "duration_s": 60, "rms": 2.0, "cnn": None, "xgb": None}
+    sign_in(c, "alice", "user")
     assert c.post(f"{API}/measure/machines", json=MACHINE).status_code == 201
+    assert c.post(f"{API}/measure/sessions", json={**base, "at": "2026-12-08T02:00:00Z"}).status_code == 201
+    c.post(f"{API}/auth/logout")
+    sign_in(c, "bobby", "user")
+    assert c.post(f"{API}/measure/sessions", json={**base, "at": "2026-12-08T03:00:00Z"}).status_code == 201
+    assert c.post(f"{API}/measure/sessions", json={**base, "at": "2026-12-08T04:00:00Z"}).status_code == 201
     r = c.delete(f"{API}/measure/machines/MTR-C/sessions", params={"date": "2026-12-08"})
-    assert r.status_code == 403
+    assert r.status_code == 200 and r.json() == {"deleted": 2, "kept": 1}  # alice's measurement stays
+    left = c.get(f"{API}/measure/history").json()[0]["sessions"]
+    assert [s["by"] for s in left] == ["alice"]
+    with c.app.state.ctx.db.read() as conn:
+        detail = conn.execute("SELECT detail FROM audit_log ORDER BY id DESC LIMIT 1").fetchone()["detail"]
+    assert detail == "date=2026-12-08 deleted=2 kept=1 own_only"
+    # a super admin removes the rest of the day, whoever saved it
+    c.post(f"{API}/auth/logout")
+    sign_in(c, "boss")
+    assert c.delete(f"{API}/measure/machines/MTR-C/sessions", params={"date": "2026-12-08"}).json() == {
+        "deleted": 1,
+        "kept": 0,
+    }
 
 
 # ---------------- live: pure frame computation ----------------

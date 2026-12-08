@@ -7,7 +7,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Path, Query, Response
 
-from app.api.deps import AppContext, get_ctx, require_admin, require_user
+from app.api.deps import AppContext, get_ctx, require_user
 from app.api.schemas_measure import LiveSetupRequest, LiveStartRequest, MeasureMachineIn, MeasureSessionIn
 from app.core.errors import ApiError
 from app.live.measurer import LiveBusy
@@ -69,10 +69,12 @@ def save_session(
 def delete_day(
     machine_id: Annotated[str, Path(pattern=r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,31}$")],
     day: Annotated[str, Query(alias="date", pattern=r"^\d{4}-\d{2}-\d{2}$")],
-    user: dict[str, Any] = Depends(require_admin),
+    user: dict[str, Any] = Depends(require_user),
     ctx: AppContext = Depends(get_ctx),
 ) -> dict[str, int]:
-    """Delete one machine's measurements of one day (UTC+7), e.g. to measure that day again."""
+    """Delete one machine's measurements of one day (UTC+7), e.g. to measure that day again.
+
+    super_admin deletes the whole day; anyone else only the measurements they saved themselves."""
     try:
         d = date.fromisoformat(day)
     except ValueError:
@@ -80,16 +82,17 @@ def delete_day(
     with ctx.db.transaction() as conn:
         if not measure_repo.machine_exists(conn, machine_id):
             raise ApiError(404, "not_found", "machine not found")
-        n = measure_repo.delete_day(conn, machine_id, d)
+        only_by = None if user.get("role") == "super_admin" else user["username"]
+        n, kept = measure_repo.delete_day(conn, machine_id, d, only_by=only_by)
         audit.write(
             conn,
             user["id"],
             "measure.sessions_delete_day",
             target=machine_id,
-            detail=f"date={d.isoformat()} deleted={n}",
+            detail=f"date={d.isoformat()} deleted={n} kept={kept}" + ("" if only_by is None else " own_only"),
             time_synced=_synced(ctx),
         )
-    return {"deleted": n}
+    return {"deleted": n, "kept": kept}
 
 
 # ---- live ----
