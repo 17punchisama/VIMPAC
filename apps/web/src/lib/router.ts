@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 
 /** Hash routing: the API serves a static bundle and needs no history-fallback rule. */
-export type Route = { name: 'home' | 'history' | 'measure' | 'diagnosis' | 'collect' | 'network' | 'settings' };
+export type Route = { name: 'home' | 'history' | 'measure' | 'diagnosis' | 'collect' | 'motion' | 'network' | 'settings' };
 
 const SIMPLE: Record<string, Route['name']> = {
   '#/history': 'history',
   '#/measure': 'measure',
   '#/diagnosis': 'diagnosis',
   '#/collect': 'collect',
+  '#/motion': 'motion',
   '#/network': 'network',
   '#/settings': 'settings',
 };

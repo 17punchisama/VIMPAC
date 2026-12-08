@@ -14,6 +14,7 @@ import { classText, deltaTone, formatDelta, isoLimits, zoneOf, zoneRows, ZONES }
 import { buildHistory, createMockMeasureApi, liveFrame, rng } from './mock';
 import { clock, mmss, shortDate, toCsv, withCsv } from './format';
 import { toSetup } from './Measure';
+import { dominant, sig } from './Motion';
 
 function mount(hash: string, measure: MeasureApi = createMockMeasureApi({ liveIntervalMs: 20, collectSpeed: 60 })) {
   window.location.hash = hash;
@@ -232,6 +233,112 @@ describe('measure', () => {
     await screen.findByText(/Measuring live/);
     await userEvent.click(screen.getByRole('button', { name: 'Freeze view' }));
     expect(screen.getByText('The view is frozen. The sensor keeps measuring in the background.')).toBeInTheDocument();
+  });
+});
+
+describe('live changes and displacement', () => {
+  it('changes rpm and supply while measuring without starting over, and saves the new values', async () => {
+    const api = mount('#/measure');
+    await login();
+    await userEvent.click(await screen.findByRole('button', { name: 'Motor C · MTR-C' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Start measuring' }));
+    await screen.findByText(/Measuring live/);
+    expect(screen.getByText('X displacement')).toBeInTheDocument();
+    expect(screen.getAllByText('µm p-p')).toHaveLength(3);
+    const form = screen.getByRole('form', { name: 'Motor frequencies' });
+    const apply = within(form).getByRole('button', { name: 'Apply while measuring' });
+    expect(apply).toBeDisabled(); // nothing changed yet
+    const rpm = within(form).getByLabelText('Speed (rpm)');
+    await userEvent.clear(rpm);
+    await userEvent.type(rpm, '1500');
+    await userEvent.click(apply);
+    expect(await within(form).findByText(/Updated/)).toBeInTheDocument();
+    expect(screen.getByText(/1500 rpm/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByText('25.0').length).toBeGreaterThan(0)); // 1× line moved to 25 Hz
+    expect(screen.getByText(/Measuring live/)).toBeInTheDocument(); // still the same session
+    await userEvent.click(screen.getByRole('button', { name: 'Finish and save' }));
+    await screen.findByText('Measurement saved');
+    expect((await api.history()).find((x) => x.machine.id === 'MTR-C')!.machine.rpm).toBe(1500);
+  });
+
+  it('refuses a negative rpm', async () => {
+    mount('#/measure');
+    await login();
+    await userEvent.click(await screen.findByRole('button', { name: 'Motor A · MTR-A' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Start measuring' }));
+    await screen.findByText(/Measuring live/);
+    const form = screen.getByRole('form', { name: 'Motor frequencies' });
+    const hz = within(form).getByLabelText('Supply (Hz)');
+    await userEvent.clear(hz);
+    await userEvent.type(hz, '-5');
+    await userEvent.click(within(form).getByRole('button', { name: 'Apply while measuring' }));
+    expect(within(form).getByText('Enter positive numbers, or leave blank')).toBeInTheDocument();
+  });
+
+  it('gives the mock frame a displacement that matches the velocity', () => {
+    const f = liveFrame({ name: 'm', id: 'm', kw: 5, base: 'rigid', rpm: 1500, supplyHz: null, customLimit: null }, 2, 5, rng(1), 'Normal', 'x');
+    // 25 Hz sine: p-p displacement = 2·√2·v_rms / ω, mm -> µm
+    expect(f.displacement.z).toBeCloseTo(((2 * Math.SQRT2 * 2) / (2 * Math.PI * 25)) * 1000, 3);
+    expect(f.motion).toBeNull();
+  });
+});
+
+describe('menu', () => {
+  it('folds into an icon rail, remembers it and keeps the links named', async () => {
+    mount('#/');
+    await login();
+    const fold = await screen.findByRole('button', { name: 'Collapse menu' });
+    await userEvent.click(fold);
+    expect(screen.getByRole('button', { name: 'Expand menu' })).toHaveAttribute('aria-expanded', 'false');
+    expect(localStorage.getItem('vz.menuCollapsed')).toBe('1');
+    expect(document.querySelector('.vz')).toHaveClass('vz--collapsed');
+    expect(screen.getByRole('link', { name: 'Measure & ISO' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Expand menu' }));
+    expect(localStorage.getItem('vz.menuCollapsed')).toBe('0');
+  });
+
+  it('opens as a drawer on phones and closes on navigation or Escape', async () => {
+    mount('#/');
+    await login();
+    const open = await screen.findByRole('button', { name: 'Open menu' });
+    await userEvent.click(open);
+    expect(document.querySelector('.vz')).toHaveClass('vz--nav-open');
+    expect(open).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.keyboard('{Escape}');
+    expect(document.querySelector('.vz')).not.toHaveClass('vz--nav-open');
+    await userEvent.click(open);
+    await userEvent.click(screen.getByRole('link', { name: 'Measure & ISO' }));
+    await waitFor(() => expect(document.querySelector('.vz')).not.toHaveClass('vz--nav-open'));
+  });
+});
+
+describe('6-axis motion', () => {
+  it('shows linear and rotation arrows with numbers for a super admin', async () => {
+    mount('#/motion');
+    await login();
+    expect(await screen.findByRole('link', { name: '6-axis motion' })).toHaveAttribute('aria-current', 'page');
+    await userEvent.click(await screen.findByRole('button', { name: 'Start measuring' }));
+    expect(await screen.findByRole('img', { name: /Linear displacement: X .* micrometres/ })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /Rotation: about X .* degrees/ })).toBeInTheDocument();
+    // the demo moves most along Z and rocks most about Y; said in words, not only by arrow length
+    expect(screen.getByText(/Moves most/).textContent).toMatch(/along Z.*about Y/);
+    expect(screen.getAllByRole('table')).toHaveLength(2);
+    await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(screen.getByRole('button', { name: 'Start measuring' })).toBeInTheDocument();
+  });
+
+  it('is blocked and hidden for people who are not Super admin', async () => {
+    mount('#/motion', createMockMeasureApi({ role: 'user', liveIntervalMs: 20 }));
+    await login();
+    expect(await screen.findByText('This page is for Super admins only')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '6-axis motion' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start measuring' })).not.toBeInTheDocument();
+  });
+
+  it('formats and ranks axes', () => {
+    expect([0, 0.012345, 4.5678, 154.4].map(sig)).toEqual(['0', '0.0123', '4.57', '154']);
+    const a = { pos: 1, neg: 1, pp: 2, rms: 1 };
+    expect(dominant({ x: a, y: { ...a, pp: 5 }, z: a })).toBe('y');
   });
 });
 

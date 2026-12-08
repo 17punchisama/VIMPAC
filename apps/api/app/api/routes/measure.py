@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Response
 
 from app.api.deps import AppContext, get_ctx, require_user
-from app.api.schemas_measure import LiveStartRequest, MeasureMachineIn, MeasureSessionIn
+from app.api.schemas_measure import LiveSetupRequest, LiveStartRequest, MeasureMachineIn, MeasureSessionIn
 from app.core.errors import ApiError
 from app.live.measurer import LiveBusy
 from app.repositories import audit
@@ -72,13 +72,36 @@ def save_session(
 def live_start(
     body: LiveStartRequest, user: dict[str, Any] = Depends(require_user), ctx: AppContext = Depends(get_ctx)
 ) -> dict[str, str]:
+    if body.gyro and user.get("role") != "super_admin":
+        raise ApiError(403, "forbidden", "super_admin role required")
     try:
-        ctx.services.live_measure.start({"rpm": body.rpm, "supply_hz": body.supply_hz})
+        ctx.services.live_measure.start({"rpm": body.rpm, "supply_hz": body.supply_hz}, gyro=body.gyro)
     except LiveBusy:
         raise ApiError(409, "sensor_busy", "the sensor is used by a recording") from None
     with ctx.db.transaction() as conn:
-        audit.write(conn, user["id"], "measure.live_start", time_synced=_synced(ctx))
+        audit.write(
+            conn, user["id"], "measure.live_start", detail="gyro" if body.gyro else None, time_synced=_synced(ctx)
+        )
     return {"status": "starting"}
+
+
+@router.post("/measure/live/setup")
+def live_setup(
+    body: LiveSetupRequest, user: dict[str, Any] = Depends(require_user), ctx: AppContext = Depends(get_ctx)
+) -> dict[str, Any]:
+    """Change rpm / supply frequency of the running session without restarting (no new levelling)."""
+    setup = {"rpm": body.rpm, "supply_hz": body.supply_hz}
+    if not ctx.services.live_measure.update_setup(setup):
+        raise ApiError(409, "not_running", "live measuring is not running")
+    with ctx.db.transaction() as conn:
+        audit.write(
+            conn,
+            user["id"],
+            "measure.live_setup",
+            detail=f"rpm={body.rpm} supply_hz={body.supply_hz}",
+            time_synced=_synced(ctx),
+        )
+    return setup
 
 
 @router.get("/measure/live/frame")

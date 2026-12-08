@@ -31,6 +31,7 @@ from app.analysis.preprocess import (
     GRAVITY_MS2 as G,
 )
 from app.analysis.preprocess import (
+    estimate_gravity,
     load_noise_profile,
     prepare_accel,
     preprocess,
@@ -41,8 +42,10 @@ from app.analysis.preprocess import (
 
 PREFIX = "@@VIMPAC "
 I2C_BUS, ADDR = 1, 0x68
-PWR_MGMT_1, SMPLRT_DIV, CONFIG, ACCEL_CONFIG, ACCEL_XOUT_H = 0x6B, 0x19, 0x1A, 0x1C, 0x3B
+PWR_MGMT_1, SMPLRT_DIV, CONFIG, GYRO_CONFIG, ACCEL_CONFIG, ACCEL_XOUT_H = 0x6B, 0x19, 0x1A, 0x1B, 0x1C, 0x3B
 ACCEL_SCALE = 16384.0  # +/-2 g
+GYRO_SCALE = 131.0  # LSB per deg/s at +/-250 deg/s (GYRO_CONFIG FS_SEL=0)
+GYRO_RANGE_DPS = 250.0
 SENSOR_RATE = 1000.0  # DLPF off -> 8 kHz base, SMPLRT_DIV=7 -> 1 kHz
 MIN_DURATION = 5.0
 MAX_ERROR_RATIO = 0.02  # failed I2C reads
@@ -83,6 +86,7 @@ def open_sensor() -> Any:
         bus.write_byte_data(ADDR, SMPLRT_DIV, 7)
         bus.write_byte_data(ADDR, CONFIG, 0x00)  # DLPF off, accel bandwidth ~260 Hz
         bus.write_byte_data(ADDR, ACCEL_CONFIG, 0x00)
+        bus.write_byte_data(ADDR, GYRO_CONFIG, 0x00)  # +/-250 deg/s (the reset value, written to be explicit)
         return bus
     except (ImportError, OSError) as exc:
         raise RecorderError("sensor_unavailable") from exc
@@ -103,6 +107,26 @@ def read_accel(bus: Any) -> list[float] | None:
         return None
 
 
+def _signed(hi: int, lo: int) -> int:
+    v = (hi << 8) | lo
+    return v - 65536 if v > 32767 else v
+
+
+def read_motion(bus: Any) -> tuple[list[float], list[float]] | None:
+    """Accel (m/s^2) and gyro (deg/s) in one 14-byte burst (accel 6, temperature 2, gyro 6).
+
+    One burst keeps both from the same sample instant; it takes ~2.3x the bus time of read_accel, so the
+    achievable rate is lower (see docs/hardware-checklist.md); timestamps are recorded, not assumed.
+    """
+    try:
+        b = bus.read_i2c_block_data(ADDR, ACCEL_XOUT_H, 14)
+    except OSError:
+        return None
+    if len(b) < 14:
+        return None
+    return _to_ms2(b[:6]), [_signed(b[i], b[i + 1]) / GYRO_SCALE for i in (8, 10, 12)]
+
+
 def calibrate(bus: Any, seconds: float = 3.0, max_std: float | None = 0.35) -> tuple[np.ndarray, np.ndarray]:
     """Rotation that maps measured gravity onto +Z, and the rotated gravity vector.
 
@@ -118,10 +142,12 @@ def calibrate(bus: Any, seconds: float = 3.0, max_std: float | None = 0.35) -> t
     if len(samples) < 0.15 * seconds * SENSOR_RATE:
         raise RecorderError("sensor_unavailable")
     cal = np.asarray(samples)
-    if max_std is not None and cal.std(axis=0).max() > max_std:  # moved or noisy: machine OFF, sensor still
+    # Levelling ignores spikes (I2C glitches, a knock): they would tilt the axes for the whole session.
+    g, keep = estimate_gravity(cal)
+    if max_std is not None and cal[keep].std(axis=0).max() > max_std:  # moved or noisy: machine OFF, sensor still
         raise RecorderError("calibration_failed")
-    rot = rotation_to_gravity(cal.mean(axis=0))
-    return rot, rot @ cal.mean(axis=0)
+    rot = rotation_to_gravity(g)
+    return rot, rot @ g
 
 
 def record_poll(bus: Any, duration: float) -> tuple[np.ndarray, np.ndarray, int]:
