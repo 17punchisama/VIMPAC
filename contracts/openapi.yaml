@@ -785,9 +785,44 @@ paths:
               properties:
                 rpm: {type: [number, 'null'], exclusiveMinimum: 0}
                 supply_hz: {type: [number, 'null'], exclusiveMinimum: 0}
+                gyro:
+                  type: boolean
+                  default: false
+                  description: |
+                    6-axis motion screen (super_admin only, else 403 forbidden): every read also takes the gyroscope
+                    and frames carry `motion`. The 14-byte reads can lower the achieved sample rate (motion.rateHz).
       responses:
         '202': {description: Accepted}
+        '403': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
+  /measure/live/setup:
+    post:
+      tags: [measure]
+      summary: |
+        Change rpm / supply frequency of the running live session (audited). Applies from the next frame; the
+        sensor is not levelled again and the session keeps its time and 20 s history. 409 not_running when idle.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                rpm: {type: [number, 'null'], exclusiveMinimum: 0}
+                supply_hz: {type: [number, 'null'], exclusiveMinimum: 0}
+      responses:
+        '200':
+          description: The setup now in use
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rpm: {type: [number, 'null']}
+                  supply_hz: {type: [number, 'null']}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
   /measure/live/frame:
     get:
       tags: [measure]
@@ -938,10 +973,16 @@ components:
         One second of live measurement, camelCase because it is passed straight to the Measure screen. Velocity in
         mm/s (band 10-250 Hz, gravity removed, noise profile subtracted when one was recorded), peakAccel in m/s^2.
         Waveform: last 3 s at 100 points/s. Spectrum: 0-200 Hz step 0.5 Hz, peak amplitude in mm/s.
-      required: [elapsedSec, rms, level, min20, mean20, max20, peakAccel, readErrorPct, clipping, waveform, spectrum, peaks, at]
+        The sensor is levelled against gravity at the start with spikes rejected (median/MAD), see
+        docs/sensor-calibration.md.
+      required: [elapsedSec, rms, displacement, level, min20, mean20, max20, peakAccel, readErrorPct, clipping, waveform, spectrum, peaks, at]
       properties:
         elapsedSec: {type: number}
         rms: {type: object, properties: {x: {type: number}, y: {type: number}, z: {type: number}}}
+        displacement:
+          type: object
+          description: Peak-to-peak displacement per axis over the last 3 s, micrometres (band 10-250 Hz, double integration)
+          properties: {x: {type: number}, y: {type: number}, z: {type: number}}
         level: {type: number, description: Strongest axis RMS}
         min20: {type: number}
         mean20: {type: number}
@@ -954,7 +995,37 @@ components:
         peaks: {type: array, items: {type: object}}
         cnn: {oneOf: [{$ref: '#/components/schemas/MeasurePrediction'}, {type: 'null'}]}
         xgb: {oneOf: [{$ref: '#/components/schemas/MeasurePrediction'}, {type: 'null'}]}
+        motion:
+          oneOf:
+            - {$ref: '#/components/schemas/LiveMotion'}
+            - {type: 'null'}
+          description: Only when the session was started with gyro=true
         at: {type: string, format: date-time}
+    AxisMotion:
+      type: object
+      description: 'pos / neg: largest excursion each way (both >= 0), pp: peak-to-peak, rms: RMS of the rate'
+      required: [pos, neg, pp, rms]
+      properties:
+        pos: {type: number}
+        neg: {type: number}
+        pp: {type: number}
+        rms: {type: number}
+    LiveMotion:
+      type: object
+      description: |
+        6-axis vibration of the last 3 s in the levelled frame (Z = up). linear: displacement in micrometres, rms =
+        velocity mm/s. angular: rotation about each axis in degrees, rms = angular rate deg/s (gyro +/-250 deg/s).
+        Both band 10-250 Hz. rateHz: sample rate actually achieved with the 14-byte reads.
+      required: [linear, angular, rateHz, gyroClipping]
+      properties:
+        linear:
+          type: object
+          properties: {x: {$ref: '#/components/schemas/AxisMotion'}, y: {$ref: '#/components/schemas/AxisMotion'}, z: {$ref: '#/components/schemas/AxisMotion'}}
+        angular:
+          type: object
+          properties: {x: {$ref: '#/components/schemas/AxisMotion'}, y: {$ref: '#/components/schemas/AxisMotion'}, z: {$ref: '#/components/schemas/AxisMotion'}}
+        rateHz: {type: number}
+        gyroClipping: {type: boolean}
     NetworkOverview:
       type: object
       properties:
