@@ -755,6 +755,29 @@ paths:
         '200': {description: Updated}
         '201': {description: Created}
         '422': {$ref: '#/components/responses/Error'}
+  /measure/machines/{machine_id}/sessions:
+    delete:
+      tags: [measure]
+      summary: |
+        Delete every saved measurement of one machine on one day (super_admin only, audited), e.g. to measure that
+        day again. The day is a calendar day in device-local time (UTC+7, Thailand), the zone the dashboard shows.
+        The machine itself and its other days are kept. 404 if the machine id is unknown.
+      parameters:
+        - {name: machine_id, in: path, required: true, schema: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._ -]{0,31}$'}}
+        - {name: date, in: query, required: true, schema: {type: string, format: date}, description: 'YYYY-MM-DD in UTC+7'}
+      responses:
+        '200':
+          description: Deleted (0 when nothing was saved that day)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleted]
+                properties:
+                  deleted: {type: integer, minimum: 0}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
   /measure/sessions:
     post:
       tags: [measure]
