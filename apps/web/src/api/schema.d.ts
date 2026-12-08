@@ -2003,9 +2003,10 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Delete every saved measurement of one machine on one day (super_admin only, audited), e.g. to measure that
-         *     day again. The day is a calendar day in device-local time (UTC+7, Thailand), the zone the dashboard shows.
-         *     The machine itself and its other days are kept. 404 if the machine id is unknown.
+         * Delete saved measurements of one machine on one day (audited), e.g. to measure that day again.
+         *     super_admin: every measurement of that day. Other users: only the ones they saved themselves (`by`); the
+         *     rest of the day is kept. The day is a calendar day in device-local time (UTC+7, Thailand), the zone the
+         *     dashboard shows. The machine itself and its other days are kept. 404 if the machine id is unknown.
          */
         delete: {
             parameters: {
@@ -2021,7 +2022,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Deleted (0 when nothing was saved that day) */
+                /** @description Deleted (0 when nothing of yours was saved that day) */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -2029,10 +2030,11 @@ export interface paths {
                     content: {
                         "application/json": {
                             deleted: number;
+                            /** @description Measurements of that day saved by others, not deleted */
+                            kept: number;
                         };
                     };
                 };
-                403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 422: components["responses"]["Error"];
             };

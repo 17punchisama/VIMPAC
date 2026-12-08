@@ -218,12 +218,35 @@ describe('measurement history', () => {
     await waitFor(() => expect(screen.queryByRole('rowgroup', { name: dayLabel(newestDay) })).not.toBeInTheDocument());
   });
 
-  it('shows no delete button to people who are not Super admin', async () => {
+  it('lets other users delete only the measurements they saved', async () => {
     const api = mount('#/history', createMockMeasureApi({ role: 'user' }));
     await login();
     await screen.findByRole('heading', { name: /Measurement history · Motor C/ });
+    const before = (await api.history()).find((h) => h.machine.id === 'MTR-C')!.sessions;
+    // the demo user is Engineer 1; Engineer 2 saved every third measurement, the newest among them
+    expect(before.filter((s) => s.by === 'Engineer 1')).toHaveLength(6);
     expect(screen.queryByRole('button', { name: 'Delete this day' })).not.toBeInTheDocument();
-    await expect(api.deleteHistoryDay('MTR-C', '2026-12-08')).rejects.toThrow('Super admin only');
+    expect(screen.getAllByRole('button', { name: 'Delete my measurements (1)' })).toHaveLength(6);
+    const newest = screen.getByRole('rowgroup', { name: dayLabel(dayKey(before[before.length - 1].at)) });
+    expect(within(newest).queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument(); // Engineer 2's
+
+    const mineDay = dayKey(before.filter((s) => s.by === 'Engineer 1').at(-1)!.at);
+    const group = screen.getByRole('rowgroup', { name: dayLabel(mineDay) });
+    await userEvent.click(within(group).getByRole('button', { name: 'Delete my measurements (1)' }));
+    expect(within(group).getByRole('alert')).toHaveTextContent(/Delete your 1 measurement of Motor C/);
+    await userEvent.click(within(group).getByRole('button', { name: 'Yes, delete mine' }));
+    expect(await screen.findByText(/Deleted 1 measurement of/)).toBeInTheDocument();
+    const after = (await api.history()).find((h) => h.machine.id === 'MTR-C')!.sessions;
+    expect(after).toHaveLength(before.length - 1);
+    expect(after.filter((s) => s.by === 'Engineer 2')).toHaveLength(3); // nobody else's was touched
+  });
+
+  it('keeps measurements of other people on a day when a user deletes theirs', async () => {
+    const api = createMockMeasureApi({ role: 'user' });
+    const h = (await api.history()).find((x) => x.machine.id === 'MTR-C')!;
+    const day = dayKey(h.sessions[0].at);
+    await api.saveSession({ ...h.sessions[0], at: h.sessions[0].at, by: 'Engineer 2' });
+    expect(await api.deleteHistoryDay('MTR-C', day)).toEqual({ deleted: 1, kept: 1 });
   });
 
   it('uses the Thai calendar day and groups sessions by it', () => {

@@ -86,10 +86,10 @@ describe('real measure client', () => {
       'fetch',
       vi.fn(async (url: string, init?: RequestInit) => {
         calls.push(`${init?.method} ${url}`);
-        return json({ deleted: 3 });
+        return json({ deleted: 3, kept: 1 });
       }),
     );
-    expect(await realMeasureApi.deleteHistoryDay('MTR C', '2026-12-08')).toBe(3);
+    expect(await realMeasureApi.deleteHistoryDay('MTR C', '2026-12-08')).toEqual({ deleted: 3, kept: 1 });
     expect(calls).toEqual(['DELETE /api/v1/measure/machines/MTR%20C/sessions?date=2026-12-08']);
   });
 

@@ -278,13 +278,15 @@ export function createMockMeasureApi(opts: MockMeasureOptions = {}): MeasureApi 
       else history.push({ machine, sessions: [] });
     },
     deleteHistoryDay: async (machineId, day) => {
-      needAdmin();
       const h = history.find((x) => x.machine.id === machineId);
       if (!h) throw new ApiError('http', 404, 'machine not found', 'not_found');
-      const before = h.sessions.length;
-      h.sessions = h.sessions.filter((s) => dayKey(s.at) !== day);
-      log('measure.sessions_delete_day', machineId, `date=${day} deleted=${before - h.sessions.length}`);
-      return before - h.sessions.length;
+      // like the device: a super admin deletes the whole day, anyone else only what they saved
+      const onDay = h.sessions.filter((s) => dayKey(s.at) === day);
+      const gone = onDay.filter((s) => role === 'super_admin' || s.by === 'Engineer 1');
+      h.sessions = h.sessions.filter((s) => !gone.includes(s));
+      const r = { deleted: gone.length, kept: onDay.length - gone.length };
+      log('measure.sessions_delete_day', machineId, `date=${day} deleted=${r.deleted} kept=${r.kept}`);
+      return r;
     },
     startLive(setup, onFrame, _onError, opts = {}): LiveHandle {
       if (opts.gyro && role !== 'super_admin') throw new ApiError('http', 403, 'The 6-axis view is for super admins only.', 'forbidden');

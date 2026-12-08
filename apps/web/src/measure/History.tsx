@@ -29,6 +29,8 @@ export function History() {
   const hist = useApi(() => measure.history(), [measure]);
   const profile = useApi(() => measure.profile(), [measure]);
   const admin = profile.data?.role === 'super_admin';
+  // sessions keep the username of whoever saved them; on the device the display name is the username
+  const me = profile.data?.displayName ?? null;
   const [sel, setSel] = useState<string | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -58,8 +60,11 @@ export function History() {
     setBusy(true);
     setError(null);
     try {
-      const n = await measure.deleteHistoryDay(h.machine.id, day);
-      setDone(`Deleted ${n} ${n === 1 ? 'measurement' : 'measurements'} of ${dayLabel(day)}. You can measure that day again.`);
+      const { deleted: n, kept } = await measure.deleteHistoryDay(h.machine.id, day);
+      setDone(
+        `Deleted ${n} ${n === 1 ? 'measurement' : 'measurements'} of ${dayLabel(day)}.` +
+          (kept ? ` ${kept} saved by other people ${kept === 1 ? 'was' : 'were'} kept.` : ' You can measure that day again.'),
+      );
       setAsking(null);
       hist.reload();
     } catch (e) {
@@ -100,7 +105,7 @@ export function History() {
         </p>
       )}
       {error && <ErrorNote error={error} />}
-      {current && <DayTable h={current} admin={admin} asking={asking} busy={busy} onAsk={setAsking} onDelete={(day) => void removeDay(current, day)} />}
+      {current && <DayTable h={current} admin={admin} me={me} asking={asking} busy={busy} onAsk={setAsking} onDelete={(day) => void removeDay(current, day)} />}
     </>
   );
 }
@@ -108,6 +113,7 @@ export function History() {
 function DayTable({
   h,
   admin,
+  me,
   asking,
   busy,
   onAsk,
@@ -115,6 +121,7 @@ function DayTable({
 }: {
   h: MachineHistory;
   admin: boolean;
+  me: string | null;
   asking: string | null;
   busy: boolean;
   onAsk: (day: string | null) => void;
@@ -150,7 +157,7 @@ function DayTable({
           <h2 id="vz-history-title">Measurement history · {h.machine.name}</h2>
           <p>
             {h.sessions.length} measurements on {days.length} {days.length === 1 ? 'day' : 'days'} · newest first
-            {admin ? ' · delete a day to measure it again' : ''}
+            {admin ? ' · delete a day to measure it again' : ' · you can delete measurements you saved'}
           </p>
         </div>
         <button type="button" className="vz-btn" onClick={exportCsv} disabled={h.sessions.length === 0}>
@@ -170,65 +177,76 @@ function DayTable({
               <th scope="col">By</th>
             </tr>
           </thead>
-          {days.map(({ day, rows }) => (
-            <tbody key={day} aria-label={dayLabel(day)}>
-              <tr className="vz-day">
-                <th scope="rowgroup" colSpan={cols}>
-                  <div className="vz-day__head">
-                    <span>
-                      <b>{dayLabel(day)}</b> <small>{rows.length} {rows.length === 1 ? 'measurement' : 'measurements'}</small>
-                    </span>
-                    {admin && asking !== day && (
-                      <button type="button" className="vz-btn vz-btn--danger" disabled={busy} onClick={() => onAsk(day)}>
-                        Delete this day
-                      </button>
-                    )}
-                  </div>
-                  {admin && asking === day && (
-                    <div className="vz-note vz-note--warn" role="alert">
+          {days.map(({ day, rows }) => {
+            // what the delete button removes: the whole day for a super admin, otherwise only my own
+            const mine = rows.filter((r) => r.s.by === me).length;
+            const n = admin ? rows.length : mine;
+            const others = rows.length - n;
+            const what = `${n} ${n === 1 ? 'measurement' : 'measurements'}`;
+            return (
+              <tbody key={day} aria-label={dayLabel(day)}>
+                <tr className="vz-day">
+                  <th scope="rowgroup" colSpan={cols}>
+                    <div className="vz-day__head">
                       <span>
-                        Delete all {rows.length} {rows.length === 1 ? 'measurement' : 'measurements'} of {h.machine.name} on {dayLabel(day)}? This cannot be undone. Other days and the machine are kept.
+                        <b>{dayLabel(day)}</b> <small>{rows.length} {rows.length === 1 ? 'measurement' : 'measurements'}</small>
                       </span>
-                      <div className="vz-row">
-                        <button type="button" className="vz-btn vz-btn--primary" disabled={busy} onClick={() => onDelete(day)}>
-                          {busy ? 'Deleting…' : 'Yes, delete this day'}
+                      {n > 0 && asking !== day && (
+                        <button type="button" className="vz-btn vz-btn--danger" disabled={busy} onClick={() => onAsk(day)}>
+                          {admin ? 'Delete this day' : `Delete my measurements (${mine})`}
                         </button>
-                        <button type="button" className="vz-btn" disabled={busy} onClick={() => onAsk(null)}>
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </th>
-              </tr>
-              {rows.map(({ s, prev }, i) => {
-                const d = prev === null ? 0 : s.rms - prev;
-                return (
-                  <tr key={`${s.at}-${i}`}>
-                    <td>{clock(s.at)}</td>
-                    <td>{mmss(s.durationSec)}</td>
-                    <td>
-                      <ZonePill zone={zoneOf(s.rms, lim)} />
-                    </td>
-                    <td>
-                      <b>{s.rms.toFixed(2)}</b>
-                    </td>
-                    <td className={`vz-delta vz-delta--${deltaTone(d)}`}>{prev === null ? '—' : formatDelta(d)}</td>
-                    <td>
-                      {s.cnn ? (
-                        <>
-                          {s.cnn.label} <small>{Math.round(s.cnn.confidence * 100)}%</small>
-                        </>
-                      ) : (
-                        '—'
                       )}
-                    </td>
-                    <td>{s.by}</td>
-                  </tr>
+                    </div>
+                    {n > 0 && asking === day && (
+                      <div className="vz-note vz-note--warn" role="alert">
+                        <span>
+                          Delete {admin ? `all ${what}` : `your ${what}`} of {h.machine.name} on {dayLabel(day)}? This cannot be undone.
+                          {others > 0 ? ` ${others} saved by other people ${others === 1 ? 'stays' : 'stay'}.` : ''} Other days and the machine are kept.
+                        </span>
+                        <div className="vz-row">
+                          <button type="button" className="vz-btn vz-btn--primary" disabled={busy} onClick={() => onDelete(day)}>
+                            {busy ? 'Deleting…' : admin ? 'Yes, delete this day' : 'Yes, delete mine'}
+                          </button>
+                          <button type="button" className="vz-btn" disabled={busy} onClick={() => onAsk(null)}>
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </th>
+                </tr>
+                {rows.map(({ s, prev }, i) => {
+                  const d = prev === null ? 0 : s.rms - prev;
+                  return (
+                    <tr key={`${s.at}-${i}`}>
+                      <td>{clock(s.at)}</td>
+                      <td>{mmss(s.durationSec)}</td>
+                      <td>
+                        <ZonePill zone={zoneOf(s.rms, lim)} />
+                      </td>
+                      <td>
+                        <b>{s.rms.toFixed(2)}</b>
+                      </td>
+                      <td className={`vz-delta vz-delta--${deltaTone(d)}`}>{prev === null ? '—' : formatDelta(d)}</td>
+                      <td>
+                        {s.cnn ? (
+                          <>
+                            {s.cnn.label} <small>{Math.round(s.cnn.confidence * 100)}%</small>
+                          </>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td>
+                        {s.by}
+                        {s.by === me && <small> (you)</small>}
+                      </td>
+                    </tr>
                 );
               })}
             </tbody>
-          ))}
+            );
+          })}
         </table>
         {h.sessions.length === 0 && <p className="vz-empty">No measurement history yet</p>}
       </div>

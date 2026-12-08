@@ -51,8 +51,8 @@ export interface MeasureApi {
   history(): Promise<MachineHistory[]>;
   saveSession(s: Session): Promise<void>;
   registerMachine(setup: MachineSetup): Promise<void>;
-  /** super_admin: delete one machine's measurements of one day (YYYY-MM-DD, UTC+7). Returns how many. */
-  deleteHistoryDay(machineId: string, day: string): Promise<number>;
+  /** Delete one machine's measurements of one day (YYYY-MM-DD, UTC+7): super_admin all of them, others only their own. */
+  deleteHistoryDay(machineId: string, day: string): Promise<{ deleted: number; kept: number }>;
   startLive(setup: MachineSetup, onFrame: (f: LiveFrame) => void, onError?: (e: ApiError) => void, opts?: LiveOptions): LiveHandle;
   collectMachines(): Promise<CollectMachine[]>;
   collectOverview(): Promise<CollectOverview>;
@@ -203,8 +203,8 @@ export const realMeasureApi: MeasureApi = {
     request('POST', '/measure/sessions', { machine_id: s.machineId, at: s.at, duration_s: s.durationSec, rms: s.rms, cnn: s.cnn, xgb: null }).then(() => undefined),
   registerMachine: (m) =>
     request('POST', '/measure/machines', { id: m.id, name: m.name, kw: m.kw, base: m.base, rpm: m.rpm, supply_hz: m.supplyHz, custom_limit: m.customLimit }).then(() => undefined),
-  deleteHistoryDay: async (machineId, day) =>
-    (await request<{ deleted: number }>('DELETE', `/measure/machines/${encodeURIComponent(machineId)}/sessions?date=${encodeURIComponent(day)}`)).deleted,
+  deleteHistoryDay: (machineId, day) =>
+    request<{ deleted: number; kept: number }>('DELETE', `/measure/machines/${encodeURIComponent(machineId)}/sessions?date=${encodeURIComponent(day)}`),
   startLive: realStartLive,
   collectMachines: async () => (await realMeasureApi.history()).map((h) => ({ id: h.machine.id, name: h.machine.name })),
   collectOverview: async () => {
