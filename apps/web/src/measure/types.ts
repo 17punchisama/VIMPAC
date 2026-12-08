@@ -74,9 +74,29 @@ export interface MotorPeak {
   z: number;
 }
 
+/** One axis of the 6-axis view: largest excursion each way (both >= 0), peak-to-peak and RMS of the rate. */
+export interface AxisMotion {
+  pos: number;
+  neg: number;
+  pp: number;
+  rms: number;
+}
+
+export interface LiveMotion {
+  /** displacement in µm; rms = velocity mm/s */
+  linear: Record<'x' | 'y' | 'z', AxisMotion>;
+  /** rotation about the axis in degrees; rms = angular rate °/s */
+  angular: Record<'x' | 'y' | 'z', AxisMotion>;
+  /** sample rate actually achieved while also reading the gyroscope */
+  rateHz: number;
+  gyroClipping: boolean;
+}
+
 export interface LiveFrame {
   elapsedSec: number;
   rms: AxisValues;
+  /** peak-to-peak displacement over the last 3 s, µm */
+  displacement: AxisValues;
   /** strongest axis RMS (mm/s) */
   level: number;
   min20: number;
@@ -92,13 +112,22 @@ export interface LiveFrame {
   /** null: the device has no model loaded (or too little signal yet) */
   cnn: Prediction | null;
   xgb: Prediction | null;
+  /** only when started with the gyroscope (6-axis motion screen) */
+  motion?: LiveMotion | null;
   at: string;
+}
+
+export interface LiveOptions {
+  /** also read the gyroscope (super_admin, 6-axis motion screen) */
+  gyro?: boolean;
 }
 
 export interface LiveHandle {
   /** Stop measuring and return the finished session (not yet stored). */
   finish(): Session;
   cancel(): void;
+  /** Change rpm / supply frequency while measuring; applies from the next frame, no restart. */
+  update(rpm: number | null, supplyHz: number | null): Promise<void>;
 }
 
 export type CollectLabel = 'NORMAL' | 'UNBALANCE' | 'LOOSENESS' | 'OTHERS';

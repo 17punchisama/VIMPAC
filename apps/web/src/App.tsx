@@ -4,6 +4,7 @@ import { Collect } from './measure/Collect';
 import { Dashboard } from './measure/Dashboard';
 import { Diagnosis } from './measure/Diagnosis';
 import { Measure } from './measure/Measure';
+import { Motion } from './measure/Motion';
 import { Network } from './measure/Network';
 import { Settings } from './measure/Settings';
 import { Shell } from './measure/Shell';
@@ -37,6 +38,8 @@ function Gate() {
         <Diagnosis />
       ) : route.name === 'collect' ? (
         <Collect />
+      ) : route.name === 'motion' ? (
+        <Motion />
       ) : route.name === 'network' ? (
         <Network />
       ) : route.name === 'settings' ? (

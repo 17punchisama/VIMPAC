@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from '../auth';
 import { useApi } from '../hooks';
 import type { Route } from '../lib/router';
@@ -6,7 +6,7 @@ import { ApiError } from '../api/client';
 import { NOT_AVAILABLE_CODE } from './api';
 import { useMeasure } from './context';
 
-type Icon = 'grid' | 'pulse' | 'clock' | 'wifi' | 'gear' | 'flask' | 'scan';
+type Icon = 'grid' | 'pulse' | 'clock' | 'wifi' | 'gear' | 'flask' | 'scan' | 'menu' | 'close' | 'collapse' | 'expand' | 'logout' | 'axes';
 
 const PATHS: Record<Icon, ReactNode> = {
   grid: (
@@ -38,6 +38,12 @@ const PATHS: Record<Icon, ReactNode> = {
       <circle cx="12" cy="12" r="3" />
     </>
   ),
+  menu: <path d="M4 6h16M4 12h16M4 18h16" />,
+  close: <path d="M6 6l12 12M18 6L6 18" />,
+  collapse: <path d="M11 6l-6 6 6 6M19 6l-6 6 6 6" />,
+  expand: <path d="M13 6l6 6-6 6M5 6l6 6-6 6" />,
+  logout: <path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3M10 16l-4-4 4-4M6 12h10" />,
+  axes: <path d="M12 13V3M12 13l-8 5M12 13l8 5M10 5l2-2 2 2M5 15.5L4 18l2.6.4M18 15.5l2 2.5-2.6.4" />,
 };
 
 export function Icon({ name, size = 20 }: { name: Icon; size?: number }) {
@@ -48,9 +54,9 @@ export function Icon({ name, size = 20 }: { name: Icon; size?: number }) {
   );
 }
 
-function NavLink({ href, icon, current, children }: { href: string; icon: Icon; current: boolean; children: ReactNode }) {
+function NavLink({ href, icon, current, children }: { href: string; icon: Icon; current: boolean; children: string }) {
   return (
-    <a className="vz-nav__item" href={href} aria-current={current ? 'page' : undefined}>
+    <a className="vz-nav__item" href={href} aria-current={current ? 'page' : undefined} title={children}>
       <Icon name={icon} />
       <span>{children}</span>
     </a>
@@ -64,31 +70,61 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
   const card = useApi(() => measure.deviceCard(), [measure], { pollMs: 10000 });
   const admin = profile.data?.role === 'super_admin';
   const name = route.name;
+  // desktop: the menu folds into an icon rail (remembered); phone: it slides in over the page
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === '1');
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => setOpen(false), [name]);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+  const toggleCollapsed = () =>
+    setCollapsed((c) => {
+      localStorage.setItem(COLLAPSED_KEY, c ? '0' : '1');
+      return !c;
+    });
 
   return (
-    <div className="vz">
+    <div className={`vz${collapsed ? ' vz--collapsed' : ''}${open ? ' vz--nav-open' : ''}`}>
       <div className="vz-frame">
-        <aside className="vz-side">
-          <a className="vz-brand" href="#/">
-            <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
-              <rect width="36" height="36" rx="9" fill="#1F5BFF" />
-              <path d="M7 18c2.5-7 5-7 7.5 0s5 7 7.5 0" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" />
-              <circle cx="28" cy="11" r="3" fill="#C9A227" />
-            </svg>
-            <span>
-              <strong>VIMPAC</strong>
-              <small>Vibration Monitoring</small>
-            </span>
-          </a>
+        <header className="vz-topbar">
+          <button type="button" className="vz-icon-btn" aria-label="Open menu" aria-expanded={open} aria-controls="vz-side" onClick={() => setOpen(true)}>
+            <Icon name="menu" />
+          </button>
+          <Brand />
+        </header>
+        <div className="vz-backdrop" aria-hidden="true" onClick={() => setOpen(false)} />
+        <aside className="vz-side" id="vz-side" aria-label="Menu">
+          <div className="vz-side__top">
+            <Brand />
+            <button
+              type="button"
+              className="vz-icon-btn vz-side__fold"
+              aria-label={collapsed ? 'Expand menu' : 'Collapse menu'}
+              aria-expanded={!collapsed}
+              aria-controls="vz-side"
+              title={collapsed ? 'Expand menu' : 'Collapse menu'}
+              onClick={toggleCollapsed}
+            >
+              <Icon name={collapsed ? 'expand' : 'collapse'} />
+            </button>
+            <button type="button" className="vz-icon-btn vz-side__close" aria-label="Close menu" onClick={() => setOpen(false)}>
+              <Icon name="close" />
+            </button>
+          </div>
 
           <div className="vz-user">
             <span className="vz-avatar" aria-hidden="true">{profile.data?.initials ?? '··'}</span>
-            <div>
+            <div className="vz-user__who">
               <strong>{profile.data?.displayName ?? 'Loading…'}</strong>
               <small>{admin ? 'Super admin' : 'User'}</small>
             </div>
-            <button type="button" className="vz-link" onClick={() => void logout()}>
-              Sign out
+            <button type="button" className="vz-link vz-user__out" onClick={() => void logout()} title="Sign out">
+              <Icon name="logout" size={18} />
+              <span>Sign out</span>
             </button>
           </div>
 
@@ -102,6 +138,9 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
               {admin && (
                 <NavLink href="#/collect" icon="flask" current={name === 'collect'}>Data collection</NavLink>
               )}
+              {admin && (
+                <NavLink href="#/motion" icon="axes" current={name === 'motion'}>6-axis motion</NavLink>
+              )}
             </nav>
           </div>
           <div>
@@ -112,7 +151,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
             </nav>
           </div>
 
-          <div className="vz-device" role="status">
+          <div className="vz-device" role="status" title={card.data ? card.data.sensorText : undefined}>
             <strong>{card.data?.name ?? 'VIMPAC'}</strong>
             {card.data ? (
               <>
@@ -130,6 +169,24 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
         <main className="vz-main">{children}</main>
       </div>
     </div>
+  );
+}
+
+const COLLAPSED_KEY = 'vz.menuCollapsed';
+
+function Brand() {
+  return (
+    <a className="vz-brand" href="#/">
+      <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+        <rect width="36" height="36" rx="9" fill="#1F5BFF" />
+        <path d="M7 18c2.5-7 5-7 7.5 0s5 7 7.5 0" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" />
+        <circle cx="28" cy="11" r="3" fill="#C9A227" />
+      </svg>
+      <span>
+        <strong>VIMPAC</strong>
+        <small>Vibration Monitoring</small>
+      </span>
+    </a>
   );
 }
 

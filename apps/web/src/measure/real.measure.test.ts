@@ -61,6 +61,25 @@ describe('real measure client', () => {
     expect(calls).toContain('POST /api/v1/measure/live/stop');
   });
 
+  it('changes rpm/supply of the running session and asks for the gyroscope when wanted', async () => {
+    vi.useFakeTimers();
+    const sent: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') sent.push(`${url} ${init.body ?? ''}`);
+        if (url.endsWith('/live/setup')) return json({ code: 'not_running', message: 'live measuring is not running' }, 409);
+        return url.endsWith('/live/frame') ? json({ state: 'running', message: null, frame: null }) : json({}, 202);
+      }),
+    );
+    const h = realMeasureApi.startLive({ name: 'm', id: 'm', kw: 5, base: 'rigid', rpm: null, supplyHz: null, customLimit: null }, () => undefined, undefined, { gyro: true });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(sent[0]).toBe('/api/v1/measure/live/start {"rpm":null,"supply_hz":null,"gyro":true}');
+    await expect(h.update(1450, 50)).rejects.toThrow('Live measurement is not running. Start again.');
+    expect(sent[1]).toBe('/api/v1/measure/live/setup {"rpm":1450,"supply_hz":50}');
+    h.cancel();
+  });
+
   it('reports a sensor error from the device as a Thai message', async () => {
     vi.useFakeTimers();
     vi.stubGlobal(

@@ -34,6 +34,9 @@ export function toSetup(f: Form): MachineSetup | null {
 
 type Phase = { name: 'setup' } | { name: 'live'; setup: MachineSetup } | { name: 'saved'; setup: MachineSetup; session: Session };
 
+/** Text of an optional positive number field: '' for none. */
+const numText = (n: number | null) => (n === null ? '' : String(n));
+
 export function Measure() {
   const measure = useMeasure();
   const [phase, setPhase] = useState<Phase>({ name: 'setup' });
@@ -51,7 +54,7 @@ export function Measure() {
         </p>
       )}
       {phase.name === 'setup' && <Setup onStart={(setup) => setPhase({ name: 'live', setup })} />}
-      {phase.name === 'live' && <Live setup={phase.setup} onSaved={(session) => setPhase({ name: 'saved', setup: phase.setup, session })} onBack={() => setPhase({ name: 'setup' })} />}
+      {phase.name === 'live' && <Live setup={phase.setup} onSaved={(session, setup) => setPhase({ name: 'saved', setup, session })} onBack={() => setPhase({ name: 'setup' })} />}
       {phase.name === 'saved' && <Saved setup={phase.setup} session={phase.session} onAgain={() => setPhase({ name: 'setup' })} />}
     </>
   );
@@ -199,8 +202,61 @@ function DiagnosisSummary({ frame }: { frame: LiveFrame }) {
   );
 }
 
-function Live({ setup, onSaved, onBack }: { setup: MachineSetup; onSaved: (s: Session) => void; onBack: () => void }) {
+/** rpm and supply frequency can change while measuring (e.g. an inverter speed step) without starting over. */
+function MotorFrequencies({ setup, onApply }: { setup: MachineSetup; onApply: (rpm: number | null, supplyHz: number | null) => Promise<void> }) {
+  const [rpm, setRpm] = useState(numText(setup.rpm));
+  const [hz, setHz] = useState(numText(setup.supplyHz));
+  const [state, setState] = useState<{ kind: 'idle' | 'busy' | 'done' } | { kind: 'error'; text: string }>({ kind: 'idle' });
+  const bad = (v: string) => v.trim() !== '' && posNum(v) === null;
+  const changed = posNum(rpm) !== setup.rpm || posNum(hz) !== setup.supplyHz;
+
+  return (
+    <form
+      className="vz-form vz-motor-form"
+      aria-label="Motor frequencies"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (bad(rpm) || bad(hz)) return setState({ kind: 'error', text: 'Enter positive numbers, or leave blank' });
+        setState({ kind: 'busy' });
+        onApply(posNum(rpm), posNum(hz)).then(
+          () => setState({ kind: 'done' }),
+          (err: unknown) => setState({ kind: 'error', text: err instanceof ApiError ? err.message : String(err) }),
+        );
+      }}
+    >
+      <div className="vz-fieldset vz-fieldset--row">
+        <label>
+          Speed (rpm)
+          <input type="number" inputMode="decimal" min="0" step="any" value={rpm} onChange={(e) => {
+              setRpm(e.target.value);
+              setState({ kind: 'idle' });
+            }} placeholder="none" />
+        </label>
+        <label>
+          Supply (Hz)
+          <input type="number" inputMode="decimal" min="0" step="any" value={hz} onChange={(e) => {
+              setHz(e.target.value);
+              setState({ kind: 'idle' });
+            }} placeholder="none" />
+        </label>
+      </div>
+      <div className="vz-row">
+        <button type="submit" className="vz-btn" disabled={state.kind === 'busy' || !changed}>
+          {state.kind === 'busy' ? 'Applying…' : 'Apply while measuring'}
+        </button>
+        <span className={state.kind === 'error' ? 'vz-tone--bad' : 'vz-hint'} role="status">
+          {state.kind === 'error' ? state.text : state.kind === 'done' ? 'Updated. The lines move from the next second.' : 'No restart needed'}
+        </span>
+      </div>
+    </form>
+  );
+}
+
+function Live({ setup: initial, onSaved, onBack }: { setup: MachineSetup; onSaved: (s: Session, setup: MachineSetup) => void; onBack: () => void }) {
   const measure = useMeasure();
+  // the setup in use; rpm / supply can change while measuring (the live session keeps running)
+  const [setup, setSetup] = useState(initial);
   const [frame, setFrame] = useState<LiveFrame | null>(null);
   const [shown, setShown] = useState<Record<AxisKey, boolean>>({ x: true, y: true, z: true });
   const [paused, setPaused] = useState(false);
@@ -226,7 +282,13 @@ function Live({ setup, onSaved, onBack }: { setup: MachineSetup; onSaved: (s: Se
       setError(e instanceof ApiError ? e : new ApiError('network', 0, String(e)));
     }
     return () => handle.current?.cancel();
-  }, [measure, setup]);
+  }, [measure, initial]);
+
+  const applyMotor = async (rpm: number | null, supplyHz: number | null) => {
+    if (!handle.current) throw new ApiError('http', 409, 'Live measurement is not running. Start again.', 'not_running');
+    await handle.current.update(rpm, supplyHz);
+    setSetup((p) => ({ ...p, rpm, supplyHz }));
+  };
 
   if (error) {
     return (
@@ -255,7 +317,7 @@ function Live({ setup, onSaved, onBack }: { setup: MachineSetup; onSaved: (s: Se
     try {
       await measure.registerMachine(setup);
       await measure.saveSession(s);
-      onSaved(s);
+      onSaved(s, setup);
     } catch (e) {
       setSaving(false);
       setError(e instanceof ApiError ? e : new ApiError('network', 0, String(e)));
@@ -271,6 +333,9 @@ function Live({ setup, onSaved, onBack }: { setup: MachineSetup; onSaved: (s: Se
     ['X RMS', frame.rms.x.toFixed(2), 'mm/s'],
     ['Y RMS', frame.rms.y.toFixed(2), 'mm/s'],
     ['Z RMS', frame.rms.z.toFixed(2), 'mm/s'],
+    ['X displacement', frame.displacement.x.toFixed(1), 'µm p-p'],
+    ['Y displacement', frame.displacement.y.toFixed(1), 'µm p-p'],
+    ['Z displacement', frame.displacement.z.toFixed(1), 'µm p-p'],
     ['Min, 20 s', frame.min20.toFixed(2), 'mm/s'],
     ['Mean, 20 s', frame.mean20.toFixed(2), 'mm/s'],
     ['Max, 20 s', frame.max20.toFixed(2), 'mm/s'],
@@ -341,6 +406,7 @@ function Live({ setup, onSaved, onBack }: { setup: MachineSetup; onSaved: (s: Se
           </div>
         ))}
       </section>
+      <p className="vz-hint">Displacement is peak-to-peak over the last 3 s, from double integration of 10–200 Hz. Slower movement below 10 Hz is not included.</p>
 
       <section className="vz-card" ref={chartRef}>
         <div className="vz-card__head">
@@ -372,6 +438,7 @@ function Live({ setup, onSaved, onBack }: { setup: MachineSetup; onSaved: (s: Se
         </div>
         <div className="vz-card vz-side-card">
           <h2>Vibration at motor frequencies</h2>
+          <MotorFrequencies setup={setup} onApply={applyMotor} />
           <table className="vz-table vz-table--compact">
             <thead>
               <tr>

@@ -16,6 +16,8 @@ import {
   type DeviceDetails,
   type LiveFrame,
   type LiveHandle,
+  type LiveMotion,
+  type AxisMotion,
   type MachineHistory,
   type MachineSetup,
   type MeasureMachine,
@@ -103,7 +105,25 @@ const SPEC_MAX = 200;
 /** Shape of the demo signal for each axis relative to the strongest (Z). */
 const AXIS_SHARE = { x: 0.67, y: 0.41, z: 1 };
 
-export function liveFrame(setup: MachineSetup, level: number, elapsedSec: number, rand: () => number, fault: ClassName, at: string): LiveFrame {
+/** Made-up 6-axis summary consistent with the velocity at the running speed f1 (Hz). */
+function mockMotion(rms: AxisValues, f1: number, rand: () => number): LiveMotion {
+  const w = 2 * Math.PI * f1;
+  const axis = (pp: number, r: number): AxisMotion => {
+    const skew = 0.9 + rand() * 0.2;
+    return { pos: (pp / 2) * skew, neg: (pp / 2) * (2 - skew), pp, rms: r };
+  };
+  const lin = (k: 'x' | 'y' | 'z') => axis(((2 * Math.SQRT2 * rms[k]) / w) * 1000, rms[k]);
+  const rate = { x: rms.z * 0.6, y: rms.x * 0.9, z: rms.y * 0.3 }; // °/s: rocking mostly about Y
+  const ang = (k: 'x' | 'y' | 'z') => axis((2 * Math.SQRT2 * rate[k]) / w, rate[k]);
+  return {
+    linear: { x: lin('x'), y: lin('y'), z: lin('z') },
+    angular: { x: ang('x'), y: ang('y'), z: ang('z') },
+    rateHz: 980 + Math.round(rand() * 15),
+    gyroClipping: false,
+  };
+}
+
+export function liveFrame(setup: MachineSetup, level: number, elapsedSec: number, rand: () => number, fault: ClassName, at: string, gyro = false): LiveFrame {
   const f1 = setup.rpm ? setup.rpm / 60 : 15;
   const f2 = f1 * 2;
   const f50 = setup.supplyHz ? setup.supplyHz * 2 : null;
@@ -137,9 +157,12 @@ export function liveFrame(setup: MachineSetup, level: number, elapsedSec: number
   if (f50) peaks.push({ label: '2× line frequency', hz: f50, x: peak(rms.x, share.line), y: peak(rms.y, share.line), z: peak(rms.z, share.line) });
 
   const conf = 0.8 + rand() * 0.1;
+  // displacement p-p (µm) of a sine at f1 with this velocity RMS (mm/s)
+  const dpp = (r: number) => ((2 * Math.SQRT2 * r) / (2 * Math.PI * f1)) * 1000;
   return {
     elapsedSec,
     rms,
+    displacement: { x: dpp(rms.x), y: dpp(rms.y), z: dpp(rms.z) },
     level,
     min20: level * 0.91,
     mean20: level * 0.98,
@@ -152,6 +175,7 @@ export function liveFrame(setup: MachineSetup, level: number, elapsedSec: number
     peaks,
     cnn: predictionFor(fault, conf + 0.04),
     xgb: predictionFor(fault, conf - 0.02),
+    motion: gyro ? mockMotion(rms, f1, rand) : null,
     at,
   };
 }
@@ -246,10 +270,16 @@ export function createMockMeasureApi(opts: MockMeasureOptions = {}): MeasureApi 
       history.find((h) => h.machine.id === s.machineId)?.sessions.push(s);
     },
     registerMachine: async (setup) => {
-      if (history.some((h) => h.machine.id === setup.id)) return;
-      history.push({ machine: { id: setup.id, name: setup.name, kw: setup.kw, base: setup.base, rpm: setup.rpm, supplyHz: setup.supplyHz, customLimit: setup.customLimit }, sessions: [] });
+      // upsert, like the device
+      const machine = { id: setup.id, name: setup.name, kw: setup.kw, base: setup.base, rpm: setup.rpm, supplyHz: setup.supplyHz, customLimit: setup.customLimit };
+      const known = history.find((h) => h.machine.id === setup.id);
+      if (known) known.machine = machine;
+      else history.push({ machine, sessions: [] });
     },
-    startLive(setup, onFrame): LiveHandle {
+    startLive(setup, onFrame, _onError, opts = {}): LiveHandle {
+      if (opts.gyro && role !== 'super_admin') throw new ApiError('http', 403, 'The 6-axis view is for super admins only.', 'forbidden');
+      let cur = setup;
+      let running = true;
       const rand = rng(7);
       const seedLevel = history.find((h) => h.machine.id === setup.id)?.sessions.at(-1)?.rms ?? 1.5;
       let elapsed = 0;
@@ -259,13 +289,21 @@ export function createMockMeasureApi(opts: MockMeasureOptions = {}): MeasureApi 
         elapsed += 1;
         const level = seedLevel * (0.95 + rand() * 0.1);
         levels.push(level);
-        onFrame(liveFrame(setup, level, elapsed, rand, limitFault, new Date().toISOString()));
+        onFrame(liveFrame(cur, level, elapsed, rand, limitFault, new Date().toISOString(), opts.gyro));
       };
       tick();
       const timer = setInterval(tick, liveIntervalMs);
       return {
-        cancel: () => clearInterval(timer),
+        cancel: () => {
+          running = false;
+          clearInterval(timer);
+        },
+        update: async (rpm, supplyHz) => {
+          if (!running) throw new ApiError('http', 409, 'Live measurement is not running. Start again.', 'not_running');
+          cur = { ...cur, rpm, supplyHz };
+        },
         finish: () => {
+          running = false;
           clearInterval(timer);
           const rms = levels.length ? levels.reduce((a, b) => a + b, 0) / levels.length : seedLevel;
           return {

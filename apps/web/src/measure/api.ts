@@ -16,6 +16,7 @@ import type {
   DeviceDetails,
   LiveFrame,
   LiveHandle,
+  LiveOptions,
   MachineHistory,
   MachineSetup,
   NetworkOverview,
@@ -50,7 +51,7 @@ export interface MeasureApi {
   history(): Promise<MachineHistory[]>;
   saveSession(s: Session): Promise<void>;
   registerMachine(setup: MachineSetup): Promise<void>;
-  startLive(setup: MachineSetup, onFrame: (f: LiveFrame) => void, onError?: (e: ApiError) => void): LiveHandle;
+  startLive(setup: MachineSetup, onFrame: (f: LiveFrame) => void, onError?: (e: ApiError) => void, opts?: LiveOptions): LiveHandle;
   collectMachines(): Promise<CollectMachine[]>;
   collectOverview(): Promise<CollectOverview>;
   collectPreview(file: CollectFile): Promise<CollectPreview>;
@@ -108,11 +109,13 @@ const LIVE_ERRORS: Record<string, string> = {
   sensor_unavailable: 'Cannot read the sensor. Check the I2C wiring and the MPU-6050 connection.',
   sensor_busy: 'The sensor is busy collecting training data. Wait for the recording to finish.',
   internal: 'Could not read the signal. Please try again.',
+  forbidden: 'The 6-axis view is for super admins only.',
+  not_running: 'Live measurement is not running. Start again.',
 };
 
 const POLL_MS = 1000;
 
-function realStartLive(setup: MachineSetup, onFrame: (f: LiveFrame) => void, onError?: (e: ApiError) => void): LiveHandle {
+function realStartLive(setup: MachineSetup, onFrame: (f: LiveFrame) => void, onError?: (e: ApiError) => void, opts: LiveOptions = {}): LiveHandle {
   let over = false;
   let timer: ReturnType<typeof setInterval> | undefined;
   const levels: number[] = [];
@@ -143,7 +146,7 @@ function realStartLive(setup: MachineSetup, onFrame: (f: LiveFrame) => void, onE
       fail(e);
     }
   };
-  request('POST', '/measure/live/start', { rpm: setup.rpm, supply_hz: setup.supplyHz })
+  request('POST', '/measure/live/start', { rpm: setup.rpm, supply_hz: setup.supplyHz, ...(opts.gyro ? { gyro: true } : {}) })
     .then(() => {
       if (!over) timer = setInterval(() => void poll(), POLL_MS);
     })
@@ -155,6 +158,14 @@ function realStartLive(setup: MachineSetup, onFrame: (f: LiveFrame) => void, onE
   };
   return {
     cancel: release,
+    update: async (rpm, supplyHz) => {
+      try {
+        await request('POST', '/measure/live/setup', { rpm, supply_hz: supplyHz });
+      } catch (e) {
+        const err = e instanceof ApiError ? e : new ApiError('network', 0, String(e));
+        throw new ApiError(err.kind, err.status, LIVE_ERRORS[err.code ?? ''] ?? err.message, err.code);
+      }
+    },
     finish: () => {
       release();
       const rms = levels.length ? levels.reduce((a, b) => a + b, 0) / levels.length : 0;

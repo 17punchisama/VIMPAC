@@ -47,13 +47,58 @@
   flex: 999 1 640px; min-width: 0; background: var(--panel); padding: 24px 28px;
   display: flex; flex-direction: column; gap: 20px;
 }
+/* collapsible menu: icon rail on desktop, slide-in drawer on phones */
+.vz-icon-btn {
+  min-width: var(--tap); min-height: var(--tap); display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--ink-2); cursor: pointer; padding: 0;
+}
+.vz-icon-btn:hover { background: #f1f3f7; color: var(--navy); }
+.vz-side__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.vz-side__close, .vz-topbar, .vz-backdrop { display: none; }
+.vz-side { transition: flex-basis 0.2s ease, max-width 0.2s ease, padding 0.2s ease; overflow: hidden; }
+.vz-user__out { display: inline-flex; align-items: center; gap: 6px; }
+
+@media (min-width: 801px) {
+  .vz--collapsed .vz-side { flex: 0 0 80px; max-width: 80px; padding: 22px 12px; align-items: center; }
+  .vz--collapsed .vz-side__top { flex-direction: column; }
+  .vz--collapsed .vz-brand > span,
+  .vz--collapsed .vz-nav__title,
+  .vz--collapsed .vz-user__who,
+  .vz--collapsed .vz-device > :not(.vz-device__row),
+  .vz--collapsed .vz-device__row { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .vz--collapsed .vz-nav__item > span,
+  .vz--collapsed .vz-user__out > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .vz--collapsed .vz-nav__item { justify-content: center; padding: 0; width: var(--tap); }
+  .vz--collapsed .vz-user { display: flex; flex-direction: column; padding: 8px 4px; border: 0; }
+  .vz--collapsed .vz-user .vz-link { justify-self: center; }
+  .vz--collapsed .vz-device { display: none; }
+}
+
 @media (max-width: 800px) {
   .vz { padding: 0; }
   .vz-frame { border-radius: 0; }
-  .vz-side { max-width: none; flex: 1 1 100%; border-right: 0; border-bottom: 1px solid var(--line); gap: 12px; }
-  .vz-main { padding: 16px; }
+  .vz-topbar {
+    display: flex; align-items: center; gap: 8px; flex: 1 1 100%; padding: 8px 12px; background: var(--surface);
+    border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20;
+  }
+  .vz-side {
+    position: fixed; z-index: 40; top: 0; left: 0; bottom: 0; width: min(300px, 86vw); max-width: none;
+    overflow-y: auto; transform: translateX(-100%); transition: transform 0.22s ease; box-shadow: 0 0 24px rgba(15, 27, 51, 0.18);
+    border-right: 0; gap: 14px; visibility: hidden; transition: transform 0.22s ease, visibility 0s linear 0.22s;
+  }
+  .vz--nav-open .vz-side { transform: none; visibility: visible; transition: transform 0.22s ease; }
+  .vz-side__fold { display: none; }
+  .vz-side__close { display: inline-flex; }
+  .vz-backdrop { position: fixed; inset: 0; z-index: 30; background: rgba(15, 27, 51, 0.4); }
+  .vz--nav-open .vz-backdrop { display: block; }
+  .vz-main { padding: 16px; flex-basis: 100%; }
   .vz-device { margin-top: 0; }
 }
+@media (prefers-reduced-motion: reduce) { .vz-side { transition: none; } }
+
+.vz-motor-form { gap: 10px; padding: 12px; border: 1px dashed var(--line-2); border-radius: 12px; }
+.vz-motor-form .vz-fieldset { gap: 10px; }
+.vz-motor-form .vz-fieldset > label { flex: 1 1 110px; }
 
 .vz-brand { display: flex; align-items: center; gap: 10px; padding: 0 4px; min-height: var(--tap); }
 .vz-brand strong { display: block; font-size: 17px; font-weight: 600; line-height: 1.1; }
@@ -303,3 +348,8 @@ td.vz-delta { display: table-cell; font-size: 13px; }
 .vz-cell--U { background: #0f1b33; color: #fff; }
 .vz-cell--L { background: #fbf3d9; color: #5c4400; border-color: #e6c667; }
 .vz-cell--O { background: #e7edff; color: #1f4fd8; border-color: #b9c8f5; }
+
+/* 6-axis motion */
+.vz-motion__fig { width: 100%; max-width: 420px; height: auto; align-self: center; }
+.vz-motion__summary { font-size: 15px; color: var(--navy); }
+.vz-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: middle; }

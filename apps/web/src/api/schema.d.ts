@@ -2058,6 +2058,12 @@ export interface paths {
                     "application/json": {
                         rpm?: number | null;
                         supply_hz?: number | null;
+                        /**
+                         * @description 6-axis motion screen (super_admin only, else 403 forbidden): every read also takes the gyroscope
+                         *     and frames carry `motion`. The 14-byte reads can lower the achieved sample rate (motion.rateHz).
+                         * @default false
+                         */
+                        gyro?: boolean;
                     };
                 };
             };
@@ -2069,7 +2075,59 @@ export interface paths {
                     };
                     content?: never;
                 };
+                403: components["responses"]["Error"];
                 409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/measure/live/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change rpm / supply frequency of the running live session (audited). Applies from the next frame; the
+         *     sensor is not levelled again and the session keeps its time and 20 s history. 409 not_running when idle.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        rpm?: number | null;
+                        supply_hz?: number | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description The setup now in use */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            rpm?: number | null;
+                            supply_hz?: number | null;
+                        };
+                    };
+                };
+                409: components["responses"]["Error"];
+                422: components["responses"]["Error"];
             };
         };
         delete?: never;
@@ -2329,10 +2387,18 @@ export interface components {
          * @description One second of live measurement, camelCase because it is passed straight to the Measure screen. Velocity in
          *     mm/s (band 10-250 Hz, gravity removed, noise profile subtracted when one was recorded), peakAccel in m/s^2.
          *     Waveform: last 3 s at 100 points/s. Spectrum: 0-200 Hz step 0.5 Hz, peak amplitude in mm/s.
+         *     The sensor is levelled against gravity at the start with spikes rejected (median/MAD), see
+         *     docs/sensor-calibration.md.
          */
         LiveMeasureFrame: {
             elapsedSec: number;
             rms: {
+                x?: number;
+                y?: number;
+                z?: number;
+            };
+            /** @description Peak-to-peak displacement per axis over the last 3 s, micrometres (band 10-250 Hz, double integration) */
+            displacement: {
                 x?: number;
                 y?: number;
                 z?: number;
@@ -2350,8 +2416,36 @@ export interface components {
             peaks: Record<string, never>[];
             cnn?: components["schemas"]["MeasurePrediction"] | null;
             xgb?: components["schemas"]["MeasurePrediction"] | null;
+            /** @description Only when the session was started with gyro=true */
+            motion?: components["schemas"]["LiveMotion"] | null;
             /** Format: date-time */
             at: string;
+        };
+        /** @description pos / neg: largest excursion each way (both >= 0), pp: peak-to-peak, rms: RMS of the rate */
+        AxisMotion: {
+            pos: number;
+            neg: number;
+            pp: number;
+            rms: number;
+        };
+        /**
+         * @description 6-axis vibration of the last 3 s in the levelled frame (Z = up). linear: displacement in micrometres, rms =
+         *     velocity mm/s. angular: rotation about each axis in degrees, rms = angular rate deg/s (gyro +/-250 deg/s).
+         *     Both band 10-250 Hz. rateHz: sample rate actually achieved with the 14-byte reads.
+         */
+        LiveMotion: {
+            linear: {
+                x?: components["schemas"]["AxisMotion"];
+                y?: components["schemas"]["AxisMotion"];
+                z?: components["schemas"]["AxisMotion"];
+            };
+            angular: {
+                x?: components["schemas"]["AxisMotion"];
+                y?: components["schemas"]["AxisMotion"];
+                z?: components["schemas"]["AxisMotion"];
+            };
+            rateHz: number;
+            gyroClipping: boolean;
         };
         NetworkOverview: {
             ssid?: string | null;
