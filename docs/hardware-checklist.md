@@ -108,3 +108,11 @@
 | ทิศและเครื่องหมายของแกน gyro ตรงกับแกน accel บนบอร์ดที่ใช้ (กฎมือขวา) | TBD | [ ] |
 | GYRO_CONFIG (0x1B) = 0 ให้ ±250 °/s และ 131 LSB/(°/s) ตามดาต้าชีต | จากความจำ ยังไม่ได้เทียบ | [ ] |
 | ระยะขจัดที่ 10–20 Hz ไม่ถูก noise ของ accelerometer กลบ (เทียบกับเครื่องวัด displacement จริงถ้ามี) | TBD | [ ] |
+
+## เพิ่มจากการตั้งเวลาสำรอง (vimpac-timesync) — ต้องยืนยันบน Pi จริง
+| รายการ | ค่า | ยืนยันแล้ว |
+|---|---|---|
+| เครือข่ายที่ใช้จริงบล็อก NTP (UDP 123) ไหม (`timedatectl timesync-status`, `journalctl -u systemd-timesyncd -b`) | TBD | [ ] |
+| `curl -sI http://www.google.com` ฯลฯ ได้ header `Date` บนเครือข่ายนั้น (บางที่ HTTP ถูก proxy/captive portal ดัก) | TBD | [ ] |
+| systemd unit รันได้ภายใต้ `CapabilityBoundingSet=CAP_SYS_TIME` + `ProtectSystem=full` และ `fake-hwclock save` เขียนไฟล์ได้ | ยังไม่ได้ทดสอบ | [ ] |
+| หลังถอดปลั๊กแล้วเสียบใหม่ เวลาถูกภายใน ~1 นาที (`journalctl -u vimpac-timesync -b`) | TBD | [ ] |

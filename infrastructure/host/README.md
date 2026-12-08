@@ -24,6 +24,18 @@ systemctl daemon-reload && systemctl enable --now vimpac-wifi.socket
 ```
 Quick check (needs `socat`, TBD): `printf 'STATUS\n' | socat - UNIX-CONNECT:/run/vimpac/wifi.sock`
 
+## Clock fallback (no RTC battery, NTP blocked)
+`vimpac-timesync.timer` + `vimpac-timesync.service` + `vimpac-timesync.sh` (installed by setup-pi.sh, step 6)
+
+- Without an RTC battery the Pi restarts from the last saved time after every power cut. NTP fixes that within
+  seconds, unless the network blocks UDP 123; then the clock stays days behind and every HTTPS request (git, Docker
+  pulls) fails with "certificate is not yet valid".
+- 45 s after boot and every 10 min, while NTP is NOT synchronised, the script reads the `Date` header of several
+  sites over plain HTTP and sets the clock only if at least 2 agree within 2 min, and only FORWARD.
+  Reasons and risks: docs/decisions/0012-http-time-fallback.md. Logic tests: `bash scripts/test-timesync.sh`.
+- Check: `systemctl list-timers vimpac-timesync.timer` and `journalctl -u vimpac-timesync -b`
+- Run once now: `sudo systemctl start vimpac-timesync.service`
+
 ## I2C
 `enable-i2c.sh` enables I2C and prints `i2cdetect -y 1`. Record the real address, device path and group in
 docs/hardware-checklist.md, then set `group_add` in infrastructure/docker-compose.yml.

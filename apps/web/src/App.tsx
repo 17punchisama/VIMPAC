@@ -3,6 +3,7 @@ import { useRoute } from './lib/router';
 import { Collect } from './measure/Collect';
 import { Dashboard } from './measure/Dashboard';
 import { Diagnosis } from './measure/Diagnosis';
+import { History } from './measure/History';
 import { Measure } from './measure/Measure';
 import { Motion } from './measure/Motion';
 import { Network } from './measure/Network';
@@ -38,6 +39,8 @@ function Gate() {
         <Diagnosis />
       ) : route.name === 'collect' ? (
         <Collect />
+      ) : route.name === 'history' ? (
+        <History />
       ) : route.name === 'motion' ? (
         <Motion />
       ) : route.name === 'network' ? (
@@ -45,7 +48,7 @@ function Gate() {
       ) : route.name === 'settings' ? (
         <Settings />
       ) : (
-        <Dashboard focusHistory={route.name === 'history'} />
+        <Dashboard />
       )}
     </Shell>
   );

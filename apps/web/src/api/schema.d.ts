@@ -1992,6 +1992,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/measure/machines/{machine_id}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete saved measurements of one machine on one day (audited), e.g. to measure that day again.
+         *     super_admin: every measurement of that day. Other users: only the ones they saved themselves (`by`); the
+         *     rest of the day is kept. The day is a calendar day in device-local time (UTC+7, Thailand), the zone the
+         *     dashboard shows. The machine itself and its other days are kept. 404 if the machine id is unknown.
+         */
+        delete: {
+            parameters: {
+                query: {
+                    /** @description YYYY-MM-DD in UTC+7 */
+                    date: string;
+                };
+                header?: never;
+                path: {
+                    machine_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deleted (0 when nothing of yours was saved that day) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            deleted: number;
+                            /** @description Measurements of that day saved by others, not deleted */
+                            kept: number;
+                        };
+                    };
+                };
+                404: components["responses"]["Error"];
+                422: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/measure/sessions": {
         parameters: {
             query?: never;

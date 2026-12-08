@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the clock shortly after boot and every 10 minutes (stops changing anything once NTP syncs)
+
+[Timer]
+OnBootSec=45s
+OnUnitActiveSec=10min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

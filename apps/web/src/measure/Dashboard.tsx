@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useApi } from '../hooks';
 import { Sparkline, TrendChart, ZoneDonut, ZonePill } from './charts';
-import { clock, download, mmss, shortDate, toCsv } from './format';
+import { shortDate } from './format';
 import { BASE_LABEL, baseMatters, deltaTone, formatDelta, isoLimits, ZONES, ZONE_ORDER, zoneOf, type Zone } from './iso';
 import { useMeasure } from './context';
 import { ErrorNote, PageHeader } from './Shell';
-import type { MachineHistory, Session } from './types';
+import type { MachineHistory } from './types';
 
 const TREND_WEEKS = 9;
 
@@ -43,15 +43,11 @@ export function insightFor(h: MachineHistory): { text: string; tone: 'ok' | 'war
   return { text: `Steady in zone ${z} across the period shown. No abnormal trend.`, tone: 'ok' };
 }
 
-export function Dashboard({ focusHistory = false }: { focusHistory?: boolean }) {
+export function Dashboard() {
   const measure = useMeasure();
   const hist = useApi(() => measure.history(), [measure]);
   const [sel, setSel] = useState<string | null>(null);
   const data = hist.data;
-
-  useEffect(() => {
-    if (focusHistory && data) document.getElementById('vz-history')?.scrollIntoView({ block: 'start' });
-  }, [focusHistory, data]);
 
   const current = useMemo(() => data?.find((h) => h.machine.id === sel) ?? data?.[0], [data, sel]);
 
@@ -155,7 +151,12 @@ export function Dashboard({ focusHistory = false }: { focusHistory?: boolean }) 
                 <h2>Vibration trend · {current.machine.name}</h2>
                 <p>mm/s RMS of each measurement against the ISO zones for this machine class · select a card above to switch machine</p>
               </div>
-              <span className="vz-tag">Last {Math.min(TREND_WEEKS, current.sessions.length)}</span>
+              <span className="vz-row">
+                <span className="vz-tag">Last {Math.min(TREND_WEEKS, current.sessions.length)}</span>
+                <a className="vz-btn" href="#/history">
+                  All measurements
+                </a>
+              </span>
             </div>
             {current.sessions.length > 0 ? (
               <>
@@ -201,91 +202,6 @@ export function Dashboard({ focusHistory = false }: { focusHistory?: boolean }) 
         </section>
       )}
 
-      {current && <HistoryTable h={current} />}
     </>
-  );
-}
-
-function HistoryTable({ h }: { h: MachineHistory }) {
-  const lim = limitsOf(h);
-  const rows = [...h.sessions].map((s, i, a) => ({ s, i, prev: i > 0 ? a[i - 1].rms : null })).reverse();
-
-  const exportCsv = () =>
-    download(
-      `${h.machine.id}-history.csv`,
-      toCsv(
-        ['date', 'time', 'duration_s', 'zone', 'rms_mms', 'delta_mms', 'prediction', 'confidence_pct', 'by'],
-        h.sessions.map((s, i, a) => [
-          shortDate(s.at),
-          clock(s.at),
-          s.durationSec,
-          zoneOf(s.rms, lim),
-          s.rms.toFixed(2),
-          i > 0 ? (s.rms - a[i - 1].rms).toFixed(2) : '',
-          s.cnn?.label ?? '',
-          s.cnn ? Math.round(s.cnn.confidence * 100) : '',
-          s.by,
-        ]),
-      ),
-    );
-
-  return (
-    <section className="vz-card vz-table-card" id="vz-history" aria-labelledby="vz-history-title">
-      <div className="vz-card__head">
-        <div>
-          <h2 id="vz-history-title">Measurement history · {h.machine.name}</h2>
-          <p>{h.sessions.length} measurements · newest first</p>
-        </div>
-        <button type="button" className="vz-btn" onClick={exportCsv} disabled={h.sessions.length === 0}>
-          Export CSV
-        </button>
-      </div>
-      <div className="vz-scroll">
-        <table className="vz-table">
-          <thead>
-            <tr>
-              <th scope="col">Date</th>
-              <th scope="col">Duration</th>
-              <th scope="col">ISO zone</th>
-              <th scope="col">mm/s RMS</th>
-              <th scope="col">vs previous</th>
-              <th scope="col">Prediction (1D-CNN)</th>
-              <th scope="col">By</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ s, i, prev }: { s: Session; i: number; prev: number | null }) => {
-              const d = prev === null ? 0 : s.rms - prev;
-              return (
-                <tr key={`${s.at}-${i}`}>
-                  <td>
-                    {shortDate(s.at)} <small>{clock(s.at)}</small>
-                  </td>
-                  <td>{mmss(s.durationSec)}</td>
-                  <td>
-                    <ZonePill zone={zoneOf(s.rms, lim)} />
-                  </td>
-                  <td>
-                    <b>{s.rms.toFixed(2)}</b>
-                  </td>
-                  <td className={`vz-delta vz-delta--${deltaTone(d)}`}>{prev === null ? '—' : formatDelta(d)}</td>
-                  <td>
-                    {s.cnn ? (
-                      <>
-                        {s.cnn.label} <small>{Math.round(s.cnn.confidence * 100)}%</small>
-                      </>
-                    ) : (
-                      '—'
-                    )}
-                  </td>
-                  <td>{s.by}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        {h.sessions.length === 0 && <p className="vz-empty">No measurement history yet</p>}
-      </div>
-    </section>
   );
 }
