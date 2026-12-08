@@ -1,6 +1,7 @@
 """Sensor-independent preprocessing: raw acceleration -> gravity-free, denoised velocity (mm/s).
 
 Chain (numpy only, no hardware):
+    estimate_gravity  robust mean of the still/levelling samples (spikes and glitches rejected) -> gravity vector
     to_dynamic      rotate sensor-frame accel to the gravity-aligned frame and remove gravity
     prepare_accel   put the samples on a uniform time grid at the requested rate
     preprocess      noise subtraction (optional) -> frequency-domain integration to velocity -> trim edges
@@ -55,6 +56,29 @@ def rotation_to_gravity(gvec: np.ndarray) -> np.ndarray:
         return np.eye(3) if c > 0 else np.diag([1.0, -1.0, -1.0])
     k = np.array([[0, -cross[2], cross[1]], [cross[2], 0, -cross[0]], [-cross[1], cross[0], 0]])
     return np.eye(3) + k + (k @ k) * ((1.0 - c) / (s * s))
+
+
+GRAVITY_MAD_K = 4.0  # samples further than this many robust sigmas from the median are rejected while levelling
+GRAVITY_MIN_TOL_MS2 = 0.05  # never reject closer than this (a very still sensor has a tiny MAD)
+GRAVITY_MIN_KEEP = 0.5  # below this kept fraction the rejection is not trusted and every sample is used
+
+
+def estimate_gravity(samples: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Noise-robust gravity vector from levelling samples (n, 3) in m/s^2 -> (mean of kept samples, kept mask).
+
+    A plain mean is pulled off by I2C glitches (corrupt words), knocks and other spikes. Samples whose distance
+    from the per-axis median exceeds GRAVITY_MAD_K robust sigmas (1.4826 x MAD) on any axis are dropped, then
+    the rest are averaged; averaging over whole seconds also cancels the machine's own (zero-mean) vibration.
+    A sine of amplitude A has 1.4826 x MAD of about 1.05 A, so ordinary vibration is never rejected, only spikes.
+    """
+    s = np.asarray(samples, dtype=float)
+    med = np.median(s, axis=0)
+    dev = np.abs(s - med)
+    tol = np.maximum(GRAVITY_MAD_K * 1.4826 * np.median(dev, axis=0), GRAVITY_MIN_TOL_MS2)
+    keep = np.all(dev <= tol, axis=1)
+    if keep.sum() < GRAVITY_MIN_KEEP * len(s):
+        keep = np.ones(len(s), dtype=bool)
+    return s[keep].mean(axis=0), keep
 
 
 def to_dynamic(raw: np.ndarray, rotation: np.ndarray, world_gravity: np.ndarray) -> np.ndarray:
@@ -140,16 +164,46 @@ def subtract_noise(
     return np.fft.irfft(spec * gain, n=n)
 
 
-# ---------------- velocity ----------------
-def to_velocity_mms(acc: np.ndarray, fs: float, params: PreprocessParams = DEFAULT_PARAMS) -> np.ndarray:
-    """Frequency-domain integration of accel (n, 3) m/s^2 -> velocity mm/s, band-limited."""
-    n = len(acc)
-    spec = np.fft.rfft(acc - acc.mean(axis=0), axis=0)
+# ---------------- velocity / displacement ----------------
+def integrate_band(x: np.ndarray, fs: float, times: int, params: PreprocessParams = DEFAULT_PARAMS) -> np.ndarray:
+    """Integrate (n, k) `times` times in the frequency domain, keeping only the valid band (no DC drift)."""
+    n = len(x)
+    spec = np.fft.rfft(x - x.mean(axis=0), axis=0)
     f = np.fft.rfftfreq(n, 1.0 / fs)
     mask = (f >= params.band_low_hz) & (f <= min(params.band_high_hz, 0.9 * fs / 2))
-    vel = np.zeros_like(spec)
-    vel[mask] = spec[mask] / (1j * 2 * np.pi * f[mask])[:, None]
-    return np.fft.irfft(vel, n=n, axis=0) * 1000.0
+    out = np.zeros_like(spec)
+    out[mask] = spec[mask] / ((1j * 2 * np.pi * f[mask]) ** times)[:, None]
+    return np.fft.irfft(out, n=n, axis=0)
+
+
+def to_velocity_mms(acc: np.ndarray, fs: float, params: PreprocessParams = DEFAULT_PARAMS) -> np.ndarray:
+    """Frequency-domain integration of accel (n, 3) m/s^2 -> velocity mm/s, band-limited."""
+    return integrate_band(acc, fs, 1, params) * 1000.0
+
+
+def to_displacement_um(acc: np.ndarray, fs: float, params: PreprocessParams = DEFAULT_PARAMS) -> np.ndarray:
+    """Double frequency-domain integration of accel (n, 3) m/s^2 -> displacement in micrometres, band-limited.
+
+    Only the band >= band_low_hz is kept: below it the double integration (1/f^2) would turn sensor noise and
+    drift into huge, unreal displacement. Slow movements of the machine are therefore not part of this value.
+    """
+    return integrate_band(acc, fs, 2, params) * 1e6
+
+
+def denoise(
+    acc: np.ndarray, fs: float, profile: dict[str, np.ndarray] | None, params: PreprocessParams = DEFAULT_PARAMS
+) -> np.ndarray:
+    """Spectral subtraction of the recorded noise profile on every axis; unchanged when there is no profile."""
+    if profile is None:
+        return acc
+    return np.column_stack(
+        [subtract_noise(acc[:, i], fs, profile["f"], profile[k], params) for i, k in enumerate("xyz")]
+    )
+
+
+def trim_edges(x: np.ndarray, fs: float, params: PreprocessParams = DEFAULT_PARAMS) -> np.ndarray:
+    trim = int(params.trim_sec * fs)
+    return x[trim : len(x) - trim]
 
 
 def preprocess(
@@ -159,11 +213,5 @@ def preprocess(
     params: PreprocessParams = DEFAULT_PARAMS,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Uniform accel (n, 3) -> (timestamps s, velocity mm/s (m, 3)) after optional denoise and edge trim."""
-    if profile is not None:
-        acc = np.column_stack(
-            [subtract_noise(acc[:, i], fs, profile["f"], profile[k], params) for i, k in enumerate("xyz")]
-        )
-    vel = to_velocity_mms(acc, fs, params)
-    trim = int(params.trim_sec * fs)
-    vel = vel[trim : len(vel) - trim]
+    vel = trim_edges(to_velocity_mms(denoise(acc, fs, profile, params), fs, params), fs, params)
     return np.arange(len(vel)) / fs, vel

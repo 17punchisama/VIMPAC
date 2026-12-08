@@ -47,9 +47,13 @@ class MeasureSessionIn(_Strict):
     xgb: MeasurePrediction | None = None
 
 
-class LiveStartRequest(_Strict):
+class LiveSetupRequest(_Strict):
     rpm: Annotated[float | None, Field(gt=0, le=100000)] = None
     supply_hz: Annotated[float | None, Field(gt=0, le=1000)] = None
+
+
+class LiveStartRequest(LiveSetupRequest):
+    gyro: bool = False  # 6-axis motion screen (super_admin): also read the gyroscope
 
 
 class WifiSavedConnectRequest(_Strict):

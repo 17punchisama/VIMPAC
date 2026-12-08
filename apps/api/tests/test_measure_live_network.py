@@ -143,6 +143,8 @@ class FakeBus:
         self.k += 1
         ax = int(0.5 / G * 16384 * math.sin(2 * math.pi * 25 * t))
         vals = [ax, 0, 16384]
+        if n == 14:  # accel, temperature, gyro: 10 deg/s at 25 Hz about Z
+            vals += [0, 0, 0, int(10 * 131 * math.sin(2 * math.pi * 25 * t))]
         out: list[int] = []
         for v in vals:
             v &= 0xFFFF
@@ -203,6 +205,61 @@ def test_live_session_produces_frames_and_releases_the_sensor():
     assert fr["cnn"]["label"] == "Normal" and fr["xgb"]["probs"]["Others"] == pytest.approx(0.3)
     live.stop()
     assert live.frame()["state"] == "idle" and bus.closed and not live.running()
+
+
+def test_compute_frame_reports_displacement_and_motion():
+    t, raw = vib_raw(6000)
+    gyro = np.zeros((6000, 3))
+    gyro[:, 2] = 10.0 * np.sin(2 * np.pi * 25 * t)  # deg/s about Z
+    f = compute_frame(t, raw, np.eye(3), np.array([0, 0, G]), None, {}, None, deque(maxlen=20), 6.0, 0.0, gyro=gyro)
+    assert f is not None
+    disp_amp_um = 0.5 / (2 * math.pi * 25) ** 2 * 1e6
+    assert f["displacement"]["x"] == pytest.approx(2 * disp_amp_um, rel=0.05)
+    assert f["displacement"]["y"] < 0.05 * f["displacement"]["x"]
+    m = f["motion"]
+    lin = m["linear"]["x"]
+    assert lin["pp"] == pytest.approx(f["displacement"]["x"]) and lin["pos"] == pytest.approx(disp_amp_um, rel=0.05)
+    assert lin["neg"] == pytest.approx(disp_amp_um, rel=0.05) and lin["rms"] == pytest.approx(f["rms"]["x"])
+    ang = m["angular"]["z"]
+    assert ang["pp"] == pytest.approx(2 * 10 / (2 * math.pi * 25), rel=0.05)  # deg
+    assert ang["rms"] == pytest.approx(10 / math.sqrt(2), rel=0.05)  # deg/s
+    assert m["angular"]["x"]["pp"] < 1e-6 and m["gyroClipping"] is False
+    assert m["rateHz"] == pytest.approx(1000.0, rel=0.01)
+    plain = compute_frame(t, raw, np.eye(3), np.array([0, 0, G]), None, {}, None, deque(maxlen=20), 6.0, 0.0)
+    assert plain is not None and plain["motion"] is None
+
+
+def test_live_setup_changes_without_restarting_and_gyro_mode():
+    clock, bus = VirtualClock(), FakeBus()
+    live = LiveMeasurer(
+        bus_factory=lambda: bus, calibrate_s=0.3, window_s=5.6, idle_timeout_s=1e9, perf=clock.perf, sleep=clock.sleep
+    )
+    assert live.update_setup({"rpm": 1500.0}) is False  # nothing running
+    live.start({"rpm": None, "supply_hz": None}, gyro=True)
+    fr = wait_for(lambda: live.frame()["frame"])
+    assert fr["peaks"] == [] and fr["motion"]["angular"]["z"]["pp"] > 0
+    thread = live._thread
+    assert live.update_setup({"rpm": 1500.0, "supply_hz": 50.0}) is True
+    fr2 = wait_for(lambda: (f := live.frame()["frame"]) and f["peaks"] and f)
+    assert [p["hz"] for p in fr2["peaks"]] == pytest.approx([25.0, 50.0, 100.0])
+    assert live._thread is thread and fr2["elapsedSec"] > fr["elapsedSec"]  # same session, not re-levelled
+    assert live.setup() == {"rpm": 1500.0, "supply_hz": 50.0, "gyro": True}
+    live.stop()
+
+
+def test_live_setup_and_gyro_endpoints(make_client):
+    c = make_client(Services())
+    sign_in(c, "operator", "user")
+    r = c.post(f"{API}/measure/live/setup", json={"rpm": 1450, "supply_hz": 50})
+    assert r.status_code == 409 and r.json()["code"] == "not_running"
+    assert c.post(f"{API}/measure/live/setup", json={"rpm": -1}).status_code == 422
+    r = c.post(f"{API}/measure/live/start", json={"gyro": True})
+    assert r.status_code == 403  # 6-axis motion is super_admin only
+    live = c.app.state.ctx.services.live_measure
+    live.running = lambda: True  # pretend a session runs; update_setup only stores the values
+    r = c.post(f"{API}/measure/live/setup", json={"rpm": 1450, "supply_hz": 50})
+    assert r.status_code == 200 and r.json() == {"rpm": 1450, "supply_hz": 50}
+    assert live.setup()["rpm"] == 1450
 
 
 def test_live_reports_sensor_errors_as_codes():

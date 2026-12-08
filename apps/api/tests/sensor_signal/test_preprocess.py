@@ -4,12 +4,14 @@ import pytest
 from app.analysis.preprocess import (
     PreprocessParams,
     accel_psd,
+    estimate_gravity,
     load_noise_profile,
     prepare_accel,
     preprocess,
     resample_fft,
     rotation_to_gravity,
     save_noise_profile,
+    to_displacement_um,
     to_dynamic,
 )
 
@@ -110,3 +112,29 @@ def test_params_validation():
         PreprocessParams(band_high_hz=400)  # above the 260 Hz accelerometer bandwidth
     with pytest.raises(ValueError):
         PreprocessParams(trim_sec=-1)
+
+
+def test_estimate_gravity_rejects_spikes_but_keeps_vibration():
+    rng = np.random.default_rng(3)
+    n = 3000
+    t = np.arange(n) / FS
+    g = np.array([0.4, -0.2, 9.79])
+    s = g + rng.normal(0, 0.01, (n, 3))
+    s[:, 0] += 0.8 * np.sin(2 * np.pi * 25 * t)  # the machine is running while levelling
+    clean_mean = s.mean(axis=0)
+    spiky = s.copy()
+    spiky[::100] += [15.0, -15.0, 15.0]  # I2C glitches / knocks: 1 % of samples
+    est, keep = estimate_gravity(spiky)
+    assert np.allclose(est, clean_mean, atol=0.02)
+    assert np.abs(spiky.mean(axis=0) - clean_mean).max() > 0.1  # a plain mean would be pulled off
+    assert keep.sum() == pytest.approx(n * 0.99, abs=2)  # only the spikes were dropped
+    est2, keep2 = estimate_gravity(s)
+    assert keep2.all() and np.allclose(est2, clean_mean)
+
+
+def test_displacement_of_a_sine_matches_double_integration():
+    _, acc = sine_accel()
+    disp = to_displacement_um(acc, FS)[500:-500]
+    expected_um = V_AMP_MMS / (2 * np.pi * F0) * 1000.0  # x = v / w
+    assert np.ptp(disp[:, 0]) == pytest.approx(2 * expected_um, rel=0.02)
+    assert np.abs(disp[:, 1]).max() < 1e-6
