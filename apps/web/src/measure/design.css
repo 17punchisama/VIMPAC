@@ -364,3 +364,8 @@ td.vz-delta { display: table-cell; font-size: 13px; }
 .vz-day .vz-note { margin-top: 10px; font-weight: 400; }
 .vz-btn--danger { color: var(--bad-ink); border-color: #f0c4bf; }
 .vz-btn--danger:hover { background: #fdf0ee; }
+
+.vz-check { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--ink-2); min-height: var(--tap); }
+.vz-check input { width: 20px; height: 20px; accent-color: var(--blue); }
+.vz-card details > summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--navy); min-height: var(--tap); display: flex; align-items: center; }
+.vz-card details[open] > summary { margin-bottom: 8px; }

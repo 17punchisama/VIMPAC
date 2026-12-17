@@ -221,3 +221,54 @@ export interface DeviceDetails {
   sensorOk: boolean;
   timeSynced: boolean;
 }
+
+export type HsQuantity = 'accel_g' | 'velocity_mms';
+
+export interface HsPoint {
+  /** volts at the Arduino ADC pin */
+  volts: number;
+  /** physical value at that voltage (g or mm/s, see HsQuantity) */
+  value: number;
+}
+
+/** Straight line through two known points: volts at the ADC -> acceleration or velocity. */
+export interface HsConfig {
+  quantity: HsQuantity;
+  a: HsPoint;
+  b: HsPoint;
+}
+
+/** One second of the reference sensor (one channel). Velocity in mm/s, displacement peak-to-peak in µm. */
+export interface HsFrame {
+  elapsedSec: number;
+  rms: number;
+  displacement: number;
+  level: number;
+  min20: number;
+  mean20: number;
+  max20: number;
+  /** m/s² */
+  peakAccel: number;
+  /** percent of samples lost since the last frame */
+  dropPct: number;
+  clipping: boolean;
+  sampleRateHz: number;
+  adcBits: number;
+  waveform: { t: number[]; v: number[] };
+  spectrum: { hz: number[]; v: number[] };
+  peaks: { label: string; hz: number; v: number }[];
+  at: string;
+}
+
+export interface HsState {
+  state: 'idle' | 'connecting' | 'running' | 'error';
+  message: string | null;
+  frame: HsFrame | null;
+  config: HsConfig;
+  /** false until a mapping was saved: the default is only a placeholder */
+  configured: boolean;
+}
+
+export interface HsHandle {
+  cancel(): void;
+}

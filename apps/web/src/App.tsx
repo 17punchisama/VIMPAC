@@ -1,5 +1,6 @@
 import { AuthProvider, useAuth } from './auth';
 import { useRoute } from './lib/router';
+import { Calibration } from './measure/Calibration';
 import { Collect } from './measure/Collect';
 import { Dashboard } from './measure/Dashboard';
 import { Diagnosis } from './measure/Diagnosis';
@@ -41,6 +42,8 @@ function Gate() {
         <Collect />
       ) : route.name === 'history' ? (
         <History />
+      ) : route.name === 'calibration' ? (
+        <Calibration />
       ) : route.name === 'motion' ? (
         <Motion />
       ) : route.name === 'network' ? (

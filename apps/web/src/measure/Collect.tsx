@@ -16,8 +16,6 @@ const LABEL_STYLE: Record<CollectLabel, { bg: string; ink: string; bar: string }
 };
 const LOW_COUNT = 5;
 const idOf = (f: CollectFile) => `${f.filename}#${f.sampleId}`;
-// NOISE is picked like a label, but records a noise profile (motor off) instead of a training CSV.
-const CHOICES = [...COLLECT_LABELS, 'NOISE'] as const;
 
 type Phase = 'idle' | 'preparing' | 'ready' | 'recording' | 'done';
 const STEPS = ['Prepare sensor', 'Record', 'Check file'];
@@ -30,9 +28,7 @@ export function Collect() {
   const [machineId, setMachineId] = useState('');
   const [duration, setDuration] = useState('60');
   const [filename, setFilename] = useState('');
-  const [choice, setChoice] = useState<(typeof CHOICES)[number]>('NORMAL');
-  const noise = choice === 'NOISE';
-  const label: CollectLabel = choice === 'NOISE' ? 'NORMAL' : choice; // not sent for a noise recording
+  const [label, setLabel] = useState<CollectLabel>('NORMAL');
   const [phase, setPhase] = useState<Phase>('idle');
   const [progress, setProgress] = useState<CollectProgress | null>(null);
   const [done, setDone] = useState<CollectFile | null>(null);
@@ -60,9 +56,8 @@ export function Collect() {
   const mid = machineId || machines[0]?.id || '';
   const machineName = machines.find((m) => m.id === mid)?.name;
   const secs = Math.round(Number(duration));
-  const minSecs = noise ? 20 : 5; // a noise profile needs at least 20 s
-  const valid = Number.isFinite(secs) && secs >= minSecs && secs <= 600;
-  const name = noise ? 'noise' : filename.trim() || `${label.toLowerCase()}_${mid || 'machine'}`;
+  const valid = Number.isFinite(secs) && secs >= 5 && secs <= 600;
+  const name = filename.trim() || `${label.toLowerCase()}_${mid || 'machine'}`;
 
   const reset = () => {
     handle.current?.cancel();
@@ -85,7 +80,7 @@ export function Collect() {
     setPhase('preparing');
     try {
       handle.current = measure.startCollect(
-        { machineId: mid, machineName, durationSec: secs, filename: name, label, noise },
+        { machineId: mid, machineName, durationSec: secs, filename: name, label },
         {
           onState: (s) => setPhase(s === 'waiting' ? 'ready' : s === 'calibrating' ? 'preparing' : 'recording'),
           onProgress: setProgress,
@@ -138,7 +133,7 @@ export function Collect() {
   const maxCount = over.data ? Math.max(1, ...Object.values(over.data.counts)) : 1;
   const low = over.data ? COLLECT_LABELS.filter((l) => over.data!.counts[l] < LOW_COUNT) : [];
   const lowText = low.length ? `${low.join(', ')} ${low.length > 1 ? 'have' : 'has'} few files (< ${LOW_COUNT}). The models may predict ${low.length > 1 ? 'these classes' : 'this class'} poorly.` : null;
-  const hint = { idle: 'Set up, then press Start', preparing: 'Preparing the sensor · keep the motor off and the sensor still (about 3 s)', ready: noise ? 'Sensor ready · keep the motor off, then press Record' : 'Sensor ready · turn the motor on, then press Record', recording: 'Recording · do not move the sensor', done: 'Done · the file is ready for training' }[phase];
+  const hint = { idle: 'Set up, then press Start', preparing: 'Preparing the sensor · keep the motor off and the sensor still (about 3 s)', ready: 'Sensor ready · turn the motor on, then press Record', recording: 'Recording · do not move the sensor', done: 'Done · the file is ready for training' }[phase];
   const actLabel = { idle: 'Start', preparing: 'Preparing…', ready: 'Record', recording: 'Recording…', done: 'Collect another file' }[phase];
 
   return (
@@ -175,23 +170,21 @@ export function Collect() {
             </label>
             <label>
               File name
-              <input value={filename} onChange={(e) => setFilename(e.target.value)} disabled={phase !== 'idle' || noise} placeholder="vibration_data.csv" />
-              <small>{noise ? 'NOISE writes no CSV file' : `.csv is added automatically → ${withCsv(name)}`}</small>
+              <input value={filename} onChange={(e) => setFilename(e.target.value)} disabled={phase !== 'idle'} placeholder="vibration_data.csv" />
+              <small>{`.csv is added automatically → ${withCsv(name)}`}</small>
             </label>
           </div>
           <div className="vz-field">
             <span id="vz-label">Machine condition label</span>
             <div className="vz-chips" role="group" aria-labelledby="vz-label">
-              {CHOICES.map((l) => (
-                <button type="button" key={l} className="vz-chip" aria-pressed={choice === l} onClick={() => setChoice(l)} disabled={phase !== 'idle'}>
+              {COLLECT_LABELS.map((l) => (
+                <button type="button" key={l} className="vz-chip" aria-pressed={label === l} onClick={() => setLabel(l)} disabled={phase !== 'idle'}>
                   {l}
                 </button>
               ))}
             </div>
             <small className="vz-hint">
-              {noise
-                ? 'NOISE records the sensor with the motor off (at least 20 seconds). No CSV is written. The noise profile reduces noise in later recordings and live measurements. Do it once per installed sensor.'
-                : 'One label per machine condition, e.g. a 100 g weight on the fan blade = UNBALANCE'}
+              One label per machine condition, e.g. a 100 g weight on the fan blade = UNBALANCE. The sensor&apos;s noise profile is recorded on the Calibration page.
             </small>
           </div>
 
@@ -218,7 +211,7 @@ export function Collect() {
                 </button>
               )}
               <span className="vz-hint" role="status">
-                {phase === 'idle' && !valid ? `Set a duration of ${minSecs}–600 seconds` : hint}
+                {phase === 'idle' && !valid ? 'Set a duration of 5–600 seconds' : hint}
               </span>
             </div>
             {error && <ErrorNote error={error} />}
@@ -232,11 +225,6 @@ export function Collect() {
                 </div>
                 <progress max={progress.totalSec} value={progress.doneSec} aria-label="Recording progress" />
               </div>
-            )}
-            {phase === 'done' && !done && (
-              <p className="vz-note vz-note--info" role="status">
-                Noise profile saved. It is applied automatically to later recordings and live measurements.
-              </p>
             )}
             {phase === 'done' && done && (
               <p className="vz-note vz-note--info" role="status">

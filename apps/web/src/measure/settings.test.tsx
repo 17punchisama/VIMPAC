@@ -51,15 +51,10 @@ describe('settings', () => {
     expect(screen.queryByRole('heading', { name: 'Activity log' })).toBeNull();
   });
 
-  it('records noise through the NOISE label, without a checkbox', async () => {
+  it('no longer offers NOISE on the Data collection page', async () => {
     await open('#/collect');
     const group = await screen.findByRole('group', { name: 'Machine condition label' });
-    expect(screen.queryByRole('checkbox', { name: /noise/i })).toBeNull();
-    await userEvent.click(within(group).getByRole('button', { name: 'NOISE' }));
-    expect(screen.getByText('NOISE writes no CSV file')).toBeInTheDocument();
-    const duration = screen.getByLabelText('Duration (seconds)');
-    await userEvent.clear(duration);
-    await userEvent.type(duration, '10');
-    expect(screen.getByText('Set a duration of 20–600 seconds')).toBeInTheDocument();
+    expect(within(group).queryByRole('button', { name: 'NOISE' })).toBeNull();
+    expect(within(group).getAllByRole('button')).toHaveLength(4);
   });
 });

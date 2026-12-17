@@ -2258,6 +2258,192 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/calibration/hs/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reference sensor (Hansford HS-AM040 through an Arduino on USB serial): how volts at the ADC map to the
+         *     physical value. super_admin only. Stored in the collect folder; defaults are placeholders to be set from the
+         *     datasheet (docs/hs-reference-setup.md).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HsConfig"];
+                    };
+                };
+                403: components["responses"]["Error"];
+            };
+        };
+        /** Save the reference sensor mapping (super_admin, audited). Applies to the next start. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["HsConfig"];
+                };
+            };
+            responses: {
+                /** @description The mapping now stored */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HsConfig"];
+                    };
+                };
+                403: components["responses"]["Error"];
+                422: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calibration/hs/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start live reading of the reference sensor (super_admin, audited). Opens the serial port of the Arduino
+         *     (env VIMPAC_HS_PORT, default /dev/ttyACM0); it does not touch the MPU-6050, so a live measurement and this
+         *     can run together. A running session is restarted. 503 hs_unavailable is reported through the frame state
+         *     (error / message). If nothing polls /calibration/hs/frame for 30 s the session ends by itself.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        rpm?: number | null;
+                        supply_hz?: number | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calibration/hs/frame": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Latest state and frame (poll about once a second). Also keeps the session alive. super_admin only. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HsState"];
+                    };
+                };
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calibration/hs/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop reading the reference sensor and close the serial port. Always 204 (super_admin). */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Stopped */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/network/overview": {
         parameters: {
             query?: never;
@@ -2666,6 +2852,75 @@ export interface components {
             latest_signal?: components["schemas"]["LatestSignal"];
             latest_events?: components["schemas"]["Event"][];
             device?: components["schemas"]["DeviceInfo"];
+        };
+        HsPoint: {
+            /** @description Voltage at the Arduino ADC pin (after any shunt or divider) */
+            volts: number;
+            /** @description Physical value at that voltage */
+            value: number;
+        };
+        /**
+         * @description Straight line through two known points (value = a.value + (volts - a.volts) * (b.value - a.value) / (b.volts - a.volts)).
+         *     Works for a voltage output (e.g. 100 mV/g about a 2.5 V bias) and for 4-20 mA through a shunt resistor.
+         */
+        HsConfig: {
+            /**
+             * @description What the sensor outputs. accel_g is integrated once for velocity; velocity_mms is used as velocity and differentiated for acceleration.
+             * @enum {string}
+             */
+            quantity: "accel_g" | "velocity_mms";
+            a: components["schemas"]["HsPoint"];
+            b: components["schemas"]["HsPoint"];
+        };
+        HsState: {
+            /** @enum {string} */
+            state: "idle" | "connecting" | "running" | "error";
+            /** @description false until a mapping was saved with PUT /calibration/hs/config; the default is a placeholder and must not be trusted */
+            configured: boolean;
+            /** @description error code: hs_unavailable (port missing / no answer), hs_bad_config, internal */
+            message: string | null;
+            frame: components["schemas"]["HsFrame"] | null;
+            config: components["schemas"]["HsConfig"];
+        };
+        /**
+         * @description One second of the reference sensor, camelCase like LiveMeasureFrame. One channel: velocity in mm/s (band
+         *     10-250 Hz, same chain as the MPU-6050 so the two compare), displacement peak-to-peak in um, waveform last 3 s
+         *     at 100 points/s, spectrum 0-200 Hz step 0.5 Hz (peak mm/s). No gravity levelling and no noise profile.
+         */
+        HsFrame: {
+            elapsedSec: number;
+            /** @description Velocity RMS mm/s over the last 3 s */
+            rms: number;
+            /** @description Peak-to-peak displacement um over the last 3 s */
+            displacement: number;
+            level: number;
+            min20: number;
+            mean20: number;
+            max20: number;
+            /** @description Largest acceleration m/s^2 in the last 3 s */
+            peakAccel: number;
+            /** @description Percent of samples lost (gaps in the Arduino sequence number or bad checksums) since the last frame */
+            dropPct: number;
+            /** @description The ADC reached 0 or full scale */
+            clipping: boolean;
+            /** @description Output rate the Arduino reported (its own clock */
+            sampleRateHz: number;
+            /** @description Bits needed for the full-scale count of one sample (the Arduino sums 8 conversions */
+            adcBits: number;
+            waveform: {
+                t?: number[];
+                v?: number[];
+            };
+            spectrum: {
+                hz?: number[];
+                v?: number[];
+            };
+            peaks: {
+                label?: string;
+                hz?: number;
+                v?: number;
+            }[];
+            at: string;
         };
         /** @description WebSocket message. Shape TBD with sensor-signal. */
         LiveFrame: {
