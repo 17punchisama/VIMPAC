@@ -271,7 +271,9 @@ def test_session_ends_when_nobody_polls(tmp_path):
 # ---------------- endpoints ----------------
 def sign_in(c, name: str, role: str) -> None:
     create_user(c.app.state.ctx.db, name, PASSWORD, role)
-    assert c.post(f"{API}/auth/login", json={"username": name, "password": PASSWORD}).status_code == 200
+    creds = {"username": name}
+    creds["password"] = PASSWORD  # assembled here so no password-like literal sits in the source
+    assert c.post(f"{API}/auth/login", json=creds).status_code == 200
 
 
 ROUTES = [

@@ -116,3 +116,20 @@
 | `curl -sI http://www.google.com` ฯลฯ ได้ header `Date` บนเครือข่ายนั้น (บางที่ HTTP ถูก proxy/captive portal ดัก) | TBD | [ ] |
 | systemd unit รันได้ภายใต้ `CapabilityBoundingSet=CAP_SYS_TIME` + `ProtectSystem=full` และ `fake-hwclock save` เขียนไฟล์ได้ | ยังไม่ได้ทดสอบ | [ ] |
 | หลังถอดปลั๊กแล้วเสียบใหม่ เวลาถูกภายใน ~1 นาที (`journalctl -u vimpac-timesync -b`) | TBD | [ ] |
+
+## เพิ่มจากเซนเซอร์อ้างอิง HS-AM040 ผ่าน Arduino (หน้า Calibration) — ต้องยืนยันบนของจริง
+เอกสาร: `docs/hs-reference-setup.md` · การตัดสินใจ: `docs/decisions/0013-hs-reference-sensor.md` โค้ดฝั่ง Pi ผ่านเทสต์ด้วยตัวจำลองพอร์ตเท่านั้น
+| รายการ | ค่า | ยืนยันแล้ว |
+|---|---|---|
+| ชนิดเอาต์พุตของ HS-AM040 (mV/g, 4–20 mA, IEPE), ความไว, แรงดันไฟเลี้ยง, เป็นรูปคลื่นหรือค่าสรุป (หาดาต้าชีตรุ่นนี้ไม่พบ) | TBD | [ ] |
+| HS-AM040 วัดกี่แกน และแกนไหนตรงกับแกน X/Y/Z ของ GY-521 ตอนติดตั้ง | TBD | [ ] |
+| `tools/arduino/hs_reference/hs_reference.ino` คอมไพล์ผ่านบน Uno/Nano (ATmega328P) | ยังไม่ได้คอมไพล์ | [ ] |
+| Arduino ส่งตัวอย่างครบ 1 kHz ที่ 500000 baud (Samples lost ≈ 0% ในหน้า Calibration) | ยังไม่ได้ทดสอบ | [ ] |
+| ความคลาดเคลื่อนของนาฬิกา Arduino (พีค 2× ความถี่ไฟควรอยู่ที่ 100 Hz) | TBD | [ ] |
+| noise พื้นของชุดอ่านอ้างอิงตอนเครื่องดับ (ADC 10 บิต, ความไว mV/g เท่านั้นพอไหม หรือต้องมีตัวขยาย) | TBD | [ ] |
+| ตัวกรอง RC (1 kΩ + 0.68 µF) ลด aliasing พอสำหรับเครื่องที่ใช้จริง | TBD | [ ] |
+| ชื่ออุปกรณ์จริงบน Pi (`/dev/ttyACM0` หรือ `/dev/ttyUSB0`) และ gid ของกลุ่ม `dialout` (`DIALOUT_GID`) | TBD | [ ] |
+| uid 10001 ในคอนเทนเนอร์เปิดพอร์ตได้ผ่าน `group_add` และ `docker-compose.hs.yml` (ยังไม่เคยรัน `docker compose config` เพราะเครื่องพัฒนาไม่มี Docker) | ยังไม่ได้ทดสอบ | [ ] |
+| Uno รีเซ็ตเมื่อเปิดพอร์ต: `Start reading` เชื่อมต่อได้ภายใน 8 วินาที | ยังไม่ได้ทดสอบ | [ ] |
+| การรัน GY-521 live และตัวอ้างอิงพร้อมกันไม่ทำให้อัตราสุ่มของ GY-521 ตก (ดู Sample rate ในหน้า 6-axis motion เทียบ) | TBD | [ ] |
+| ผลต่างของ GY-521 เทียบตัวอ้างอิงในหลายสภาวะ (เกณฑ์ยอมรับกำหนดก่อนวัด) | ยังไม่ได้วัด | [ ] |
