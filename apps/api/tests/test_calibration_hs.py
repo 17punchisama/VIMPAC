@@ -35,12 +35,12 @@ def counts_for(volts: np.ndarray) -> np.ndarray:
     return np.clip(np.round(volts / LSB), -32768, 32767)
 
 
-def accel_counts(freq: float, amp_g: float, seconds: float, bias: float = 0.0, mv_per_g: float = 100.0) -> np.ndarray:
+def accel_counts(freq: float, amp_g: float, seconds: float, bias: float = 3.0, mv_per_g: float = 100.0) -> np.ndarray:
     t = np.arange(int(seconds * FS)) / FS
     return counts_for(bias + amp_g * mv_per_g / 1000.0 * np.sin(2 * np.pi * freq * t))
 
 
-CFG = {"quantity": "accel_g", "a": {"volts": 0.0, "value": 0.0}, "b": {"volts": 0.1, "value": 1.0}}
+CFG = {"quantity": "accel_g", "a": {"volts": 3.0, "value": 0.0}, "b": {"volts": 3.1, "value": 1.0}}
 
 
 # ---------------- converter protocol ----------------
@@ -93,7 +93,7 @@ def test_placer_handles_sequence_wrap_and_restart():
 
 # ---------------- configuration ----------------
 def test_mapping_is_a_line_through_two_points():
-    v = to_value(np.array([0.0, 0.1, -0.1]), CFG)
+    v = to_value(np.array([3.0, 3.1, 2.9]), CFG)
     assert v == pytest.approx([0.0, 1.0, -1.0])
     ma = {
         "quantity": "velocity_mms",
@@ -107,8 +107,8 @@ def test_mapping_is_a_line_through_two_points():
     "bad",
     [
         {**CFG, "quantity": "jerk"},
-        {**CFG, "b": {"volts": 0.0, "value": 1.0}},
-        {**CFG, "b": {"volts": 0.1, "value": 0.0}},
+        {**CFG, "b": {"volts": 3.0, "value": 1.0}},
+        {**CFG, "b": {"volts": 3.1, "value": 0.0}},
         {**CFG, "a": {"volts": float("nan"), "value": 0.0}},
         {"quantity": "accel_g"},
     ],
@@ -148,15 +148,15 @@ def test_acceleration_sine_gives_the_velocity_and_displacement_of_the_formula():
 
 
 def test_dc_bias_is_not_vibration():
-    fr = frame_of(accel_counts(40.0, 0.2, 6.0, bias=0.3))  # offset far from the mapping's zero point
+    fr = frame_of(accel_counts(40.0, 0.2, 6.0, bias=2.7))  # bias far from the mapping's zero point
     assert fr["rms"] == pytest.approx(0.2 * G / (2 * math.pi * 40) * 1000 / math.sqrt(2), rel=0.02)
 
 
 def test_velocity_output_is_used_as_velocity():
     f, v_peak = 80.0, 4.0  # mm/s, sensor with 0.1 V per mm/s about 1 V
     t = np.arange(6000) / FS
-    counts = counts_for(0.4 + 0.1 * v_peak * np.sin(2 * np.pi * f * t))
-    cfg = {"quantity": "velocity_mms", "a": {"volts": 0.4, "value": 0.0}, "b": {"volts": 1.4, "value": 10.0}}
+    counts = counts_for(1.0 + 0.1 * v_peak * np.sin(2 * np.pi * f * t))
+    cfg = {"quantity": "velocity_mms", "a": {"volts": 1.0, "value": 0.0}, "b": {"volts": 2.0, "value": 10.0}}
     fr = frame_of(counts, cfg)
     assert fr["rms"] == pytest.approx(v_peak / math.sqrt(2), rel=0.03)
     assert fr["peakAccel"] == pytest.approx(v_peak / 1000 * 2 * math.pi * f, rel=0.05)
@@ -167,7 +167,9 @@ def test_rpm_peaks_and_clipping_and_too_short():
     fr = frame_of(accel_counts(25.0, 0.3, 6.0), setup={"rpm": 1500, "supply_hz": None})
     assert [p["label"] for p in fr["peaks"]][0].startswith("1×")
     assert fr["peaks"][0]["hz"] == 25.0 and fr["peaks"][0]["v"] > 0.5
-    assert frame_of(accel_counts(25.0, 30.0, 6.0))["clipping"]  # 30 g * 0.1 V/g would swing +-3 V past the input range
+    assert frame_of(accel_counts(25.0, 30.0, 6.0))["clipping"]  # 30 g would swing +-3 V past the rails
+    assert frame_of(accel_counts(25.0, 4.0, 6.0))["clipping"]  # 3.0 V + 0.4 V is past the 3.3 V supply
+    assert not frame_of(accel_counts(25.0, 2.0, 6.0))["clipping"]
     assert frame_of(accel_counts(25.0, 0.3, 3.0)) is None
 
 
@@ -186,7 +188,7 @@ def through_the_chain(freq: float, amp_g: float, lowpass: float | None, highpass
     if highpass:
         h *= (1j * f / highpass) / (1 + 1j * f / highpass)
     v = np.fft.irfft(np.fft.rfft(x) * h, n=n)
-    return v.reshape(-1, over).mean(axis=1) / LSB
+    return (3.0 + v.reshape(-1, over).mean(axis=1)) / LSB
 
 
 def peak_velocity(counts: np.ndarray, cfg: dict) -> float:

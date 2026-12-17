@@ -16,10 +16,11 @@ from typing import Any
 
 ADDR = 0x48  # ADDR pin to GND
 REG_CONVERSION, REG_CONFIG, REG_LO_THRESH, REG_HI_THRESH = 0x00, 0x01, 0x02, 0x03
-# Differential AIN0-AIN1, +-1.024 V, continuous, 860 SPS, comparator asserts after every conversion (active low)
-CONFIG_RUN = 0x86E0
+# AIN0 against GND, +-4.096 V, continuous, 860 SPS, comparator asserts after every conversion (active low)
+CONFIG_RUN = 0xC2E0
 CONFIG_POWER_DOWN = 0x8583  # the reset value: single-shot, powered down
-FULL_SCALE_V = 1.024  # the input range selected in CONFIG_RUN; counts are signed 16 bit
+FULL_SCALE_V = 4.096  # the input range selected in CONFIG_RUN; counts are signed 16 bit
+SUPPLY_V = 3.3  # the chip's VDD: its input cannot read above this, whatever the range says
 NOMINAL_SPS = 860
 
 # linux/gpio.h, uAPI v2

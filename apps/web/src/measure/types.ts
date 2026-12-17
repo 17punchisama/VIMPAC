@@ -225,7 +225,7 @@ export interface DeviceDetails {
 export type HsQuantity = 'accel_g' | 'velocity_mms';
 
 export interface HsPoint {
-  /** differential volts AIN0 - AIN1 at the ADS1115 */
+  /** volts at the ADS1115 input AIN0 */
   volts: number;
   /** physical value at that voltage (g or mm/s, see HsQuantity) */
   value: number;

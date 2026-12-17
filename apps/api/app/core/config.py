@@ -68,7 +68,7 @@ class Settings:
     )
     collect_dir: str = "/data/collect"  # training-data CSVs (VIMPAC_COLLECT_DIR); inside the writable /data volume
     # HS reference sensor on an ADS1115 (docs/hs-reference-setup.md): VIMPAC_HS_I2C_BUS / _RDY_GPIO / _GPIOCHIP
-    hs_i2c_bus: int = 3
+    hs_i2c_bus: int = 1  # the same bus as the MPU-6050 (address 0x48 vs 0x68)
     hs_rdy_gpio: int = 17
     hs_gpiochip: str = "/dev/gpiochip0"
     web_dir: str = ""  # built dashboard (VIMPAC_WEB_DIR, /app/web in the image); empty/no index.html = static off
