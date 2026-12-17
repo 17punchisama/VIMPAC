@@ -70,7 +70,7 @@ function MappingForm() {
   return (
     <form className="vz-form" aria-label="Sensor mapping" onSubmit={(e) => void submit(e)}>
       <p>
-        Tell the system how volts at the Arduino pin become a value: give two points the sensor is known to produce (from its datasheet). Example for 100 mV/g about 2.5 V: 2.5 V = 0 g and 2.6 V = 1 g. See
+        Tell the system how volts at the Arduino pin become a value: give two points the sensor is known to produce (from its datasheet). Example for 100 mV/g about 3 V: 3.0 V = 0 g and 3.1 V = 1 g. See
         docs/hs-reference-setup.md.
       </p>
       <div className="vz-fieldset vz-fieldset--row">
@@ -276,7 +276,7 @@ export function Reference() {
     <section className="vz-card" aria-labelledby="vz-ref-h">
       <div className="vz-card__head">
         <div>
-          <h2 id="vz-ref-h">Reference sensor (Hansford HS-AM040)</h2>
+          <h2 id="vz-ref-h">Reference sensor (Hansford HS-421T)</h2>
           <p>Live signal from the industrial sensor, read through an Arduino on USB. Use it to check whether the GY-521 reads the same vibration.</p>
         </div>
         <div className="vz-row">

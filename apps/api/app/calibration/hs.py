@@ -1,4 +1,4 @@
-"""Reference sensor for calibration: a Hansford HS-AM040 read by an Arduino and streamed over USB serial.
+"""Reference sensor for calibration: a Hansford HS-421T read by an Arduino and streamed over USB serial.
 
 The HS sensor is analog, so it cannot go to the Pi directly. An Arduino (tools/arduino/hs_reference) samples its
 voltage and sends packets over USB; this module reads them and turns them into the same numbers the MPU-6050
@@ -66,8 +66,10 @@ class HsError(Exception):
 
 # ---------------- configuration (volts -> physical value) ----------------
 def default_config() -> dict[str, Any]:
-    """PLACEHOLDER: 100 mV/g about a 2.5 V bias. Not a statement about any real sensor; set it from the datasheet."""
-    return {"quantity": "accel_g", "a": {"volts": 2.5, "value": 0.0}, "b": {"volts": 2.6, "value": 1.0}}
+    """Starting point only: 100 mV/g about a 3 V bias, as the Hansford 421-series sheets give for the AC output.
+
+    The page keeps warning (`configured` false) until a mapping is saved, so this is never taken as verified."""
+    return {"quantity": "accel_g", "a": {"volts": 3.0, "value": 0.0}, "b": {"volts": 3.1, "value": 1.0}}
 
 
 def validate_config(cfg: dict[str, Any]) -> dict[str, Any]:

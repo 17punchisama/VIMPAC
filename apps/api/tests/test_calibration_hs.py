@@ -1,4 +1,4 @@
-"""Reference sensor (HS-AM040 through an Arduino): packets, signal chain, session and endpoints."""
+"""Reference sensor (HS-421T through an Arduino): packets, signal chain, session and endpoints."""
 
 from __future__ import annotations
 

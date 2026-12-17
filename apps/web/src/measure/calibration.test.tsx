@@ -81,7 +81,7 @@ describe('calibration page', () => {
     const form = await screen.findByRole('form', { name: 'Sensor mapping' });
     const bv = within(form).getByLabelText(/Point B · volts/);
     await userEvent.clear(bv);
-    await userEvent.type(bv, '2.5');
+    await userEvent.type(bv, '3');
     expect(within(form).getByRole('button', { name: 'Save mapping' })).toBeDisabled();
     await userEvent.clear(bv);
     await userEvent.type(bv, '0.6');

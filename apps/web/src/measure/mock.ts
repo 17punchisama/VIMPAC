@@ -245,7 +245,7 @@ export function mockHsFrame(elapsedSec: number, rand: () => number): HsFrame {
   };
 }
 
-const HS_DEFAULT: HsConfig = { quantity: 'accel_g', a: { volts: 2.5, value: 0 }, b: { volts: 2.6, value: 1 } };
+const HS_DEFAULT: HsConfig = { quantity: 'accel_g', a: { volts: 3.0, value: 0 }, b: { volts: 3.1, value: 1 } };
 
 export interface MockMeasureOptions {
   /** wall-clock ms between live frames */

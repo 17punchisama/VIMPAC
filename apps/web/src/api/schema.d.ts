@@ -2266,7 +2266,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Reference sensor (Hansford HS-AM040 through an Arduino on USB serial): how volts at the ADC map to the
+         * Reference sensor (Hansford HS-421T through an Arduino on USB serial): how volts at the ADC map to the
          *     physical value. super_admin only. Stored in the collect folder; defaults are placeholders to be set from the
          *     datasheet (docs/hs-reference-setup.md).
          */
@@ -2861,7 +2861,7 @@ export interface components {
         };
         /**
          * @description Straight line through two known points (value = a.value + (volts - a.volts) * (b.value - a.value) / (b.volts - a.volts)).
-         *     Works for a voltage output (e.g. 100 mV/g about a 2.5 V bias) and for 4-20 mA through a shunt resistor.
+         *     Works for a voltage output (e.g. 100 mV/g about a 3 V bias) and for 4-20 mA through a shunt resistor.
          */
         HsConfig: {
             /**

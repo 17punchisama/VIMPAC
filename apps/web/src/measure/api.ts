@@ -64,7 +64,7 @@ export interface MeasureApi {
   startCollect(cfg: CollectConfig, cb: CollectCallbacks): CollectHandle;
   /** URL of the zip with every recording, or null when the mode cannot download. */
   collectArchiveUrl: string | null;
-  /** Reference sensor (HS-AM040 through an Arduino), super_admin only. */
+  /** Reference sensor (HS-421T through an Arduino), super_admin only. */
   hsConfig(): Promise<HsConfig>;
   saveHsConfig(cfg: HsConfig): Promise<HsConfig>;
   /** Start reading it; `onState` gets every poll (about once a second) until cancel() or an error. */

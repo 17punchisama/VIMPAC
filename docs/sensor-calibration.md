@@ -147,6 +147,6 @@ a_dynamic = R · a_sensor - g_world        โดย g_world = R · g
 ## การเทียบความแม่นกับเซนเซอร์อ้างอิง (เมนู Calibration)
 
 - การบันทึก noise profile อยู่ที่เมนู Calibration (เดิมอยู่ที่ Data collection) ใช้ `POST /collect` ด้วย label `noise` เหมือนเดิม ไฟล์ `noise_profile.npz` เหมือนเดิม
-- เมนูเดียวกันอ่าน Hansford HS-AM040 ผ่าน Arduino (`apps/api/app/calibration/hs.py`) แล้วคำนวณความเร็ว (mm/s) ระยะขจัด และสเปกตรัมด้วยสายการประมวลผลเดียวกับ GY-521 (ย่าน 10–250 Hz) เพื่อเทียบกัน การต่อสายและวิธีใช้อยู่ใน `docs/hs-reference-setup.md`
+- เมนูเดียวกันอ่าน Hansford HS-421T ผ่าน Arduino (`apps/api/app/calibration/hs.py`) แล้วคำนวณความเร็ว (mm/s) ระยะขจัด และสเปกตรัมด้วยสายการประมวลผลเดียวกับ GY-521 (ย่าน 10–250 Hz) เพื่อเทียบกัน การต่อสายและวิธีใช้อยู่ใน `docs/hs-reference-setup.md`
 - ตัวอ้างอิงไม่ปรับแกนตามแรงโน้มถ่วงและไม่ใช้ noise profile (อ่านแกนเดียวและหักค่าเฉลี่ยทิ้ง)
 - ระบบยังไม่ปรับสเกลหรือ offset ของ GY-521 จากผลเทียบ (ดูหัวข้อ 3.4) การเทียบนี้บอกขนาดความต่าง ไม่ได้แก้ให้
