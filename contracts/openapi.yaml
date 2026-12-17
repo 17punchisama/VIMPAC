@@ -1312,9 +1312,10 @@ components:
         b: {$ref: '#/components/schemas/HsPoint'}
     HsState:
       type: object
-      required: [state, message, frame, config]
+      required: [state, message, frame, config, configured]
       properties:
         state: {type: string, enum: [idle, connecting, running, error]}
+        configured: {type: boolean, description: 'false until a mapping was saved with PUT /calibration/hs/config; the default is a placeholder and must not be trusted'}
         message: {type: [string, 'null'], description: 'error code: hs_unavailable (port missing / no answer), hs_bad_config, internal'}
         frame:
           oneOf:
@@ -1339,8 +1340,8 @@ components:
         peakAccel: {type: number, description: Largest acceleration m/s^2 in the last 3 s}
         dropPct: {type: number, description: Percent of samples lost (gaps in the Arduino sequence number or bad checksums) since the last frame}
         clipping: {type: boolean, description: The ADC reached 0 or full scale}
-        sampleRateHz: {type: number, description: Rate the Arduino reported}
-        adcBits: {type: integer}
+        sampleRateHz: {type: number, description: Output rate the Arduino reported (its own clock, not checked against the Pi)}
+        adcBits: {type: integer, description: Bits needed for the full-scale count of one sample (the Arduino sums 8 conversions, so 13 for a 10-bit ADC)}
         waveform:
           type: object
           properties:
