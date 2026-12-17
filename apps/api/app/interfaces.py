@@ -266,3 +266,4 @@ class Services:
     wifi: HostWifi | None = None
     collect: Any = None  # app.collect.manager.CollectManager; created by create_app when None
     live_measure: Any = None  # app.live.measurer.LiveMeasurer; created by create_app when None
+    hs: Any = None  # app.calibration.hs.HsMeasurer (reference sensor); created by create_app when None
