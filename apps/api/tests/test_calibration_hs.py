@@ -53,7 +53,7 @@ def test_stream_waits_for_header_even_when_split_and_then_parses_packets():
     assert s.feed(HEADER[:10]) == []
     assert s.header is None
     assert s.feed(HEADER[10:] + packet(0, 100) + packet(1, 200)[:3]) == [(0, 100)]
-    assert s.header == (1000, 8184, 5.0)
+    assert s.header == (1000, 8184, 5.0, 1)  # no `os=` field: nothing averaged as far as the Pi knows
     assert s.feed(packet(1, 200)[3:] + packet(2, 8184)) == [(1, 200), (2, 8184)]
 
 
@@ -65,6 +65,12 @@ def test_stream_resyncs_after_garbage_and_counts_bad_checksums():
     out = s.feed(b"\x00\x01" + packet(4, 10) + bytes(bad) + packet(6, 20))
     assert out == [(4, 10), (6, 20)]
     assert s.bad == 1
+
+
+def test_header_reports_how_many_conversions_are_averaged():
+    s = PacketStream()
+    s.feed(b"VIMPAC-HS fs=1000 max=8184 vref=4.870 os=8\n")
+    assert s.header == (1000, 8184, 4.87, 8)
 
 
 def test_sync_byte_inside_the_payload_does_not_break_parsing():
@@ -124,7 +130,7 @@ def test_store_falls_back_to_placeholder_until_saved(tmp_path):
     assert not st.configured() and st.load() == default_config()
     cfg = {**CFG, "quantity": "velocity_mms"}
     st.save(cfg)
-    assert st.configured() and st.load() == cfg
+    assert st.configured() and st.load() == {**cfg, "lowpass_hz": None, "highpass_hz": None}
     (tmp_path / "collect" / hs.CONFIG_NAME).write_text("{broken", encoding="utf-8")
     assert st.load() == default_config()
 
@@ -170,6 +176,75 @@ def test_rpm_peaks_and_clipping_and_too_short():
     assert fr["peaks"][0]["hz"] == 25.0 and fr["peaks"][0]["v"] > 0.5
     assert frame_of(accel_counts(25.0, 30.0, 6.0))["clipping"]  # 30 g * 0.1 V/g would swing +-3 V past the rails
     assert frame_of(accel_counts(25.0, 0.3, 3.0)) is None
+
+
+# ---------------- the known response of the chain is divided out ----------------
+OS = 8
+
+
+def through_the_chain(freq: float, amp_g: float, lowpass: float | None, highpass: float | None) -> np.ndarray:
+    """What the Arduino delivers for a sensor sine: 8 kHz conversions, optional RC low-pass and AC-coupling high-pass
+    (exact first-order responses on a periodic signal), then the sum of 8 conversions. 6 s, whole cycles."""
+    n = int(6 * FS * OS)
+    t = np.arange(n) / (FS * OS)
+    x = amp_g * 0.1 * np.sin(2 * np.pi * freq * t)  # volts around the bias
+    f = np.fft.rfftfreq(n, 1.0 / (FS * OS))
+    h = np.ones_like(f, dtype=complex)
+    if lowpass:
+        h /= 1 + 1j * f / lowpass
+    if highpass:
+        h *= (1j * f / highpass) / (1 + 1j * f / highpass)
+    v = 3.0 + np.fft.irfft(np.fft.rfft(x) * h, n=n)  # the pin sees the bias plus the filtered signal
+    return v.reshape(-1, OS).sum(axis=1) * 1024 / VREF  # sum of 8 ideal 10-bit conversions, no rounding
+
+
+def peak_velocity(counts: np.ndarray, cfg: dict, oversample: int = OS) -> float:
+    fr = compute_hs_frame(counts, FS, MAXC, VREF, cfg, {}, deque(maxlen=20), 6.0, 0.0, oversample=oversample)
+    return fr["rms"] * math.sqrt(2)  # peak of the sine; the drawn spectrum stops at 200 Hz, the RMS covers the band
+
+
+@pytest.mark.parametrize("freq", [25.0, 50.0, 100.0, 150.0, 200.0, 240.0])
+def test_amplitude_is_true_across_the_band_after_the_correction(freq):
+    lp, hp = 723.4, 1.6
+    truth = 0.5 * G / (2 * math.pi * freq) * 1000  # mm/s peak for a 0.5 g sine
+    counts = through_the_chain(freq, 0.5, lp, hp)
+    plain = {**CFG, "lowpass_hz": None, "highpass_hz": None}
+    fixed = {**CFG, "lowpass_hz": lp, "highpass_hz": hp}
+    assert peak_velocity(counts, fixed) == pytest.approx(truth, rel=0.02)
+    # Without the correction the same data reads low, as the table in docs/hs-reference-setup.md says
+    expected_droop = {25.0: 0.998, 100.0: 0.975, 200.0: 0.903}
+    if freq in expected_droop:
+        assert peak_velocity(counts, plain, oversample=1) / truth == pytest.approx(expected_droop[freq], abs=0.012)
+
+
+def test_correction_is_reported_and_off_without_filters():
+    counts = through_the_chain(100.0, 0.5, None, None)
+    off = {**CFG, "lowpass_hz": None, "highpass_hz": None}
+    fr = compute_hs_frame(counts, FS, MAXC, VREF, off, {}, deque(maxlen=20), 6.0, 0.0, oversample=OS)
+    assert fr["correction"] == {"oversample": OS, "lowpassHz": None, "highpassHz": None}
+    on = compute_hs_frame(
+        counts, FS, MAXC, VREF, {**CFG, "lowpass_hz": 723.4}, {}, deque(maxlen=20), 6.0, 0.0, oversample=OS
+    )
+    assert on["correction"]["lowpassHz"] == 723.4
+
+
+def test_correction_leaves_other_frequencies_and_noise_outside_the_band_alone():
+    x = np.random.default_rng(1).normal(size=(6000, 1))
+    y = hs.equalize(x, FS, OS, 723.4, 1.6)
+    spec_x, spec_y = np.fft.rfft(x, axis=0), np.fft.rfft(y, axis=0)
+    freqs = np.fft.rfftfreq(6000, 1 / FS)
+    out = freqs > 260
+    assert np.allclose(spec_x[out], spec_y[out])  # nothing above the band is boosted
+
+
+def test_filter_cutoffs_are_validated_and_optional():
+    legacy = {k: CFG[k] for k in ("quantity", "a", "b")}
+    ok = validate_config(legacy)
+    assert ok["lowpass_hz"] is None and ok["highpass_hz"] is None
+    assert validate_config({**CFG, "lowpass_hz": 723.4})["lowpass_hz"] == 723.4
+    for bad in (0, -5, float("nan"), "x", 1e9):
+        with pytest.raises(HsError):
+            validate_config({**CFG, "lowpass_hz": bad})
 
 
 # ---------------- session ----------------
@@ -299,8 +374,12 @@ def test_super_admin_configures_and_runs_the_reference_sensor(make_client, tmp_p
     c = make_client(Services(hs=HsMeasurer(store, lambda: port)))
     sign_in(c, "boss", "super_admin")
     assert c.get(f"{API}/calibration/hs/config").json() == default_config()
+    assert default_config()["lowpass_hz"] == 723.4
     r = c.put(f"{API}/calibration/hs/config", json=CFG)
-    assert r.status_code == 200 and r.json() == CFG
+    assert r.status_code == 200 and r.json() == {**CFG, "lowpass_hz": None, "highpass_hz": None}
+    both = {**CFG, "lowpass_hz": 723.4, "highpass_hz": 1.6}
+    assert c.put(f"{API}/calibration/hs/config", json=both).json() == both
+    assert c.put(f"{API}/calibration/hs/config", json={**CFG, "lowpass_hz": 0}).status_code == 422
     assert c.put(f"{API}/calibration/hs/config", json={**CFG, "b": CFG["a"]}).status_code == 422
     assert c.put(f"{API}/calibration/hs/config", json={**CFG, "extra": 1}).status_code == 422
     assert c.post(f"{API}/calibration/hs/start", json={"rpm": 1500}).status_code == 202

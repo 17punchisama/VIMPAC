@@ -13,7 +13,8 @@
 //
 // Protocol (500000 baud, 8N1; exact on a 16 MHz AVR)
 //   Pi -> Arduino  'S' start streaming, 'X' stop. 'S' while already streaming is ignored.
-//   Arduino -> Pi  once per start: "VIMPAC-HS fs=1000 max=8184 vref=5.000\n", then packets.
+//   Arduino -> Pi  once per start: "VIMPAC-HS fs=1000 max=8184 vref=5.000 os=8\n", then packets.
+//   (os = conversions averaged per sample; the Pi divides the known averaging response out of the spectrum)
 //
 // The ADC reference is AVCC (the 5 V pin). Its real voltage matters: measure it with a multimeter and put it in
 // VREF_VOLTS below (a USB port is often 4.7-5.1 V). Errors here are errors in the reference reading.
@@ -75,7 +76,9 @@ void startStreaming() {
   Serial.print(F(" max="));
   Serial.print(MAX_SUM);
   Serial.print(F(" vref="));
-  Serial.println(VREF_VOLTS, 3);
+  Serial.print(VREF_VOLTS, 3);
+  Serial.print(F(" os="));
+  Serial.println(OVERSAMPLE);
   streaming = true;
 }
 
