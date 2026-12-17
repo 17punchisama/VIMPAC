@@ -1297,7 +1297,7 @@ components:
       additionalProperties: false
       required: [volts, value]
       properties:
-        volts: {type: number, minimum: 0, maximum: 10, description: Differential voltage AIN0 - AIN1 at the ADS1115}
+        volts: {type: number, minimum: 0, maximum: 10, description: Voltage at the ADS1115 input AIN0}
         value: {type: number, description: Physical value at that voltage, in the unit of `quantity`}
     HsConfig:
       type: object

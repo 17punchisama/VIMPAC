@@ -2854,7 +2854,7 @@ export interface components {
             device?: components["schemas"]["DeviceInfo"];
         };
         HsPoint: {
-            /** @description Differential voltage AIN0 - AIN1 at the ADS1115 */
+            /** @description Voltage at the ADS1115 input AIN0 */
             volts: number;
             /** @description Physical value at that voltage */
             value: number;

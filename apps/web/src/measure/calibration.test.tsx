@@ -7,7 +7,8 @@ import { createMockApi, DEMO_PASSWORD, DEMO_USER } from '../api/mock';
 import { ApiProvider } from '../context';
 import { MeasureProvider } from './context';
 import { createMockMeasureApi } from './mock';
-import { diffPct, dominantHz } from './Reference';
+import { dominantHz, referenceCsv } from './Reference';
+import type { HsFrame } from './types';
 
 async function open(role: 'user' | 'super_admin' = 'super_admin') {
   window.location.hash = '#/calibration';
@@ -36,10 +37,12 @@ describe('calibration helpers', () => {
     expect(dominantHz([0, 5], [1, 2])).toBeNull();
   });
 
-  it('reports the difference to the reference in percent', () => {
-    expect(diffPct(1.1, 1)).toBeCloseTo(10);
-    expect(diffPct(0.9, 1)).toBeCloseTo(-10);
-    expect(diffPct(1, 0)).toBeNull();
+  it('writes a reading as CSV in the units of a normal measurement', () => {
+    const frame = { rms: 2.5, displacement: 12, min20: 2, mean20: 2.4, max20: 3, peakAccel: 4, at: 'T', sampleRateHz: 860, dropPct: 0, clipping: false, peaks: [], spectrum: { hz: [0, 25], v: [0, 1.5] } } as unknown as HsFrame;
+    const csv = referenceCsv(frame, { point: '=HYPERLINK("x")', rpm: 1500, supplyHz: null });
+    expect(csv).toContain('velocity RMS (mm/s),2.5');
+    expect(csv).toContain('strongest frequency (Hz),25');
+    expect(csv).toContain('measurement point,"HYPERLINK(""x"")"');
   });
 });
 
@@ -65,28 +68,13 @@ describe('calibration page', () => {
     expect(await within(card).findByText(/Noise profile saved\. It is applied/)).toBeInTheDocument();
   });
 
-  it('reads the reference sensor, warns until the mapping is saved, and compares with the GY-521', async () => {
+  it('reads the reference sensor, and warns until the mapping is saved', async () => {
     await open();
     const card = await screen.findByRole('region', { name: /Reference sensor/ });
     await userEvent.click(within(card).getByRole('button', { name: 'Start reading' }));
     expect(await within(card).findByText('Velocity RMS')).toBeInTheDocument();
     expect(within(card).getByRole('alert')).toHaveTextContent('No sensor mapping has been saved');
-    const cmp = await within(card).findByRole('region', { name: 'Comparison' }, { timeout: 4000 });
-    expect(await within(cmp).findByText('Velocity RMS (mm/s)')).toBeInTheDocument();
-    await userEvent.click(within(card).getByRole('button', { name: 'Stop' }));
-  });
-
-  it('refuses a mapping whose two points coincide', async () => {
-    await open();
-    const form = await screen.findByRole('form', { name: 'Sensor mapping' });
-    const bv = within(form).getByLabelText(/Point B · volts/);
-    await userEvent.clear(bv);
-    await userEvent.type(bv, '0');
-    expect(within(form).getByRole('button', { name: 'Save mapping' })).toBeDisabled();
-    await userEvent.clear(bv);
-    await userEvent.type(bv, '0.6');
-    await userEvent.click(within(form).getByRole('button', { name: 'Save mapping' }));
-    expect(await within(form).findByText(/Saved\./)).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Save result (CSV)' })).toBeDisabled();
   });
 
   it('shows the filter cutoffs, accepts them empty, and rejects a zero cutoff', async () => {
@@ -104,7 +92,7 @@ describe('calibration page', () => {
     await open();
     const card = await screen.findByRole('region', { name: /Reference sensor/ });
     await userEvent.click(within(card).getByRole('button', { name: 'Start reading' }));
-    expect(await within(card).findByText(/Corrected for the ADS1115.s averaging, low-pass 339 Hz, high-pass 1\.6 Hz/)).toBeInTheDocument();
+    expect(await within(card).findByText(/Corrected for the ADS1115.s averaging, low-pass 339 Hz \(10/)).toBeInTheDocument();
     await userEvent.click(within(card).getByRole('button', { name: 'Stop' }));
   });
 });

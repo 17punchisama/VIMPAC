@@ -1,4 +1,4 @@
-"""Reference sensor for calibration: a Hansford HS-421T read through an ADS1115 ADC on the Pi's second I2C bus.
+"""Reference sensor for calibration: a Hansford HS-421T read through an ADS1115 ADC on the Pi's I2C bus.
 
 The HS sensor is analog and the Pi has no ADC. The ADS1115 converts continuously and pulses ALERT/RDY after each
 conversion (app.calibration.ads1115); this module measures the real sample rate from those pulses and turns the
@@ -36,7 +36,7 @@ from app.analysis.preprocess import (
     to_velocity_mms,
     trim_edges,
 )
-from app.calibration.ads1115 import FULL_SCALE_V, NOMINAL_SPS, Ads1115
+from app.calibration.ads1115 import FULL_SCALE_V, NOMINAL_SPS, SUPPLY_V, Ads1115
 
 log = logging.getLogger("vimpac.hs")
 
@@ -50,10 +50,10 @@ NO_DATA_S = 3.0  # no ready pulse for this long: the wiring or the converter is 
 CONNECT_S = 8.0
 RATE_SPAN_S = 1.0  # pulses timed for this long before the first use of the sample rate
 
+CLIP_HIGH = int((SUPPLY_V - 0.02) / FULL_SCALE_V * 32768)  # counts just under the supply rail
 QUANTITIES = ("accel_g", "velocity_mms")
-# docs/hs-reference-setup.md: R1 1 kOhm with C1 0.47 uF in front of AIN0, C2 1 uF + R3 100 kOhm coupling
-DEFAULT_LOWPASS_HZ = round(1 / (2 * np.pi * 1000 * 0.47e-6), 1)
-DEFAULT_HIGHPASS_HZ = round(1 / (2 * np.pi * 100_000 * 1e-6), 2)
+# docs/hs-reference-setup.md: R1 10 kOhm in series and C1 47 nF to ground at AIN0, the sensor wired straight in
+DEFAULT_LOWPASS_HZ = round(1 / (2 * np.pi * 10_000 * 47e-9), 1)
 
 
 class HsError(Exception):
@@ -65,15 +65,15 @@ class HsError(Exception):
 # ---------------- configuration (volts -> physical value) ----------------
 def default_config() -> dict[str, Any]:
     """Starting point only: 100 mV/g as the Hansford 421-series sheets give for the AC output. The volts are the
-    difference AIN0 - AIN1; the sensor's bias is removed by the coupling capacitor, so 0 V is 0 g.
+    voltage at AIN0: the sensor's bias (about 3 V) is 0 g, and its mean is removed from the signal anyway.
 
     The page keeps warning (`configured` false) until a mapping is saved, so this is never taken as verified."""
     return {
         "quantity": "accel_g",
-        "a": {"volts": 0.0, "value": 0.0},
-        "b": {"volts": 0.1, "value": 1.0},
+        "a": {"volts": 3.0, "value": 0.0},
+        "b": {"volts": 3.1, "value": 1.0},
         "lowpass_hz": DEFAULT_LOWPASS_HZ,
-        "highpass_hz": DEFAULT_HIGHPASS_HZ,
+        "highpass_hz": None,  # the sensor is wired straight to the pin
     }
 
 
@@ -186,8 +186,8 @@ class SamplePlacer:
 def chain_response(f: np.ndarray, fs: float, lowpass_hz: float | None, highpass_hz: float | None) -> np.ndarray:
     """Magnitude of what sits between the sensor and the samples we receive, at frequencies f (Hz): the ADS1115
     averaging its input over one conversion period (1/fs), the first-order RC low-pass in front of the pin and the
-    first-order high-pass of the AC coupling. Known formulas, not fitted; the averaging model of the converter is
-    still to be checked with a signal generator (docs/hardware-checklist.md)."""
+    first-order high-pass of an AC coupling, if one is fitted. Known formulas, not fitted to data;
+    the converter averaging model is still to be checked with a signal generator (docs/hardware-checklist.md)."""
     mag = np.abs(np.sinc(f / fs))  # np.sinc(x) = sin(pi x) / (pi x)
     if lowpass_hz:
         mag = mag / np.sqrt(1.0 + (f / lowpass_hz) ** 2)
@@ -287,7 +287,7 @@ def compute_hs_frame(
         "max20": max(lv),
         "peakAccel": float(np.abs(acc[-n3:]).max()),
         "dropPct": round(drop_pct, 2),
-        "clipping": bool(window.min() <= -32768 or window.max() >= 32767),
+        "clipping": bool(window.min() <= 0 or window.max() >= CLIP_HIGH),
         "sampleRateHz": float(fs),
         "adcBits": 16,
         "correction": {"lowpassHz": lp, "highpassHz": hp},

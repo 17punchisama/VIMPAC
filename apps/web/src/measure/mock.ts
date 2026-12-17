@@ -238,7 +238,7 @@ export function mockHsFrame(elapsedSec: number, rand: () => number): HsFrame {
     clipping: false,
     sampleRateHz: 860,
     adcBits: 16,
-    correction: { lowpassHz: 338.6, highpassHz: 1.6 },
+    correction: { lowpassHz: 338.6, highpassHz: null },
     waveform: { t, v },
     spectrum: { hz, v: spec },
     peaks: [{ label: '1× รอบหมุน', hz: 25, v: a1 }],
@@ -246,7 +246,7 @@ export function mockHsFrame(elapsedSec: number, rand: () => number): HsFrame {
   };
 }
 
-const HS_DEFAULT: HsConfig = { quantity: 'accel_g', a: { volts: 0, value: 0 }, b: { volts: 0.1, value: 1 }, lowpass_hz: 338.6, highpass_hz: 1.6 };
+const HS_DEFAULT: HsConfig = { quantity: 'accel_g', a: { volts: 3.0, value: 0 }, b: { volts: 3.1, value: 1 }, lowpass_hz: 338.6, highpass_hz: null };
 
 export interface MockMeasureOptions {
   /** wall-clock ms between live frames */

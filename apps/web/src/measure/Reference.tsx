@@ -3,16 +3,12 @@ import { ApiError } from '../api/client';
 import { useApi } from '../hooks';
 import { SignalChart, type AxisKey } from './charts';
 import { useMeasure } from './context';
-import { mmss } from './format';
+import { download, mmss } from './format';
 import { ErrorNote } from './Shell';
-import type { HsConfig, HsFrame, HsHandle, HsQuantity, HsState, LiveFrame, LiveHandle, MachineSetup } from './types';
+import type { HsConfig, HsFrame, HsHandle, HsQuantity, HsState } from './types';
 
-const AXES: AxisKey[] = ['x', 'y', 'z'];
 const ONLY_X: Record<AxisKey, boolean> = { x: true, y: false, z: false };
-/** Live session of the main sensor for the comparison only: no machine, no motor lines. */
-const PROBE: MachineSetup = { name: 'Calibration', id: 'calibration', kw: 1, base: 'rigid', rpm: null, supplyHz: null, customLimit: null };
-const KEEP = 30; // frames in the running comparison
-const BAND_HZ = 10; // the velocity band starts here; lower frequencies are not in either number
+const BAND_HZ = 10; // the velocity band starts here; lower frequencies are not in the numbers
 
 const UNIT: Record<HsQuantity, string> = { accel_g: 'g', velocity_mms: 'mm/s' };
 const num = (v: number, d = 2) => (Number.isFinite(v) ? v.toFixed(d) : '—');
@@ -24,12 +20,41 @@ export function dominantHz(hz: number[], v: number[]): number | null {
   return best < 0 ? null : hz[best];
 }
 
-/** Percent by which `x` differs from the reference `ref` (positive: reads higher than the reference). */
-export function diffPct(x: number, ref: number): number | null {
-  return ref > 0 ? ((x - ref) / ref) * 100 : null;
+export interface ReferenceInfo {
+  point: string;
+  rpm: number | null;
+  supplyHz: number | null;
 }
 
-const signed = (p: number | null) => (p === null ? '—' : `${p > 0 ? '+' : ''}${p.toFixed(1)}%`);
+/** A reading as CSV, so it can be put next to a later measurement of the main sensor. Same quantities and units. */
+export function referenceCsv(f: HsFrame, info: ReferenceInfo): string {
+  // quoted, and never starting like a spreadsheet formula
+  const text = (v: string) => `"${v.replace(/^[=+\-@\t\r]+/, '').replace(/"/g, '""')}"`;
+  const rows: (string | number)[][] = [
+    ['sensor', 'HS-421T reference'],
+    ['measurement point', text(info.point)],
+    ['time', f.at],
+    ['speed (rpm)', info.rpm ?? ''],
+    ['supply (Hz)', info.supplyHz ?? ''],
+    ['velocity RMS (mm/s)', f.rms],
+    ['displacement p-p (um)', f.displacement],
+    ['min 20 s (mm/s)', f.min20],
+    ['mean 20 s (mm/s)', f.mean20],
+    ['max 20 s (mm/s)', f.max20],
+    ['peak acceleration (m/s^2)', f.peakAccel],
+    ['strongest frequency (Hz)', dominantHz(f.spectrum.hz, f.spectrum.v) ?? ''],
+    ['sample rate (Hz)', f.sampleRateHz],
+    ['samples lost (%)', f.dropPct],
+    ['clipping', f.clipping ? 'yes' : 'no'],
+    [],
+    ['motor line', 'Hz', 'peak (mm/s)'],
+    ...f.peaks.map((p) => [text(p.label), p.hz, p.v]),
+    [],
+    ['frequency (Hz)', 'velocity peak (mm/s)'],
+    ...f.spectrum.hz.map((hz, i) => [hz, f.spectrum.v[i]]),
+  ];
+  return rows.map((r) => r.join(',')).join('\n');
+}
 
 function MappingForm() {
   const measure = useMeasure();
@@ -79,7 +104,7 @@ function MappingForm() {
   return (
     <form className="vz-form" aria-label="Sensor mapping" onSubmit={(e) => void submit(e)}>
       <p>
-        Tell the system how the voltage at the ADS1115 becomes a value: give two points the sensor is known to produce (from its datasheet). Example for 100 mV/g with the coupling capacitor: 0 V = 0 g and 0.1 V = 1 g. See
+        Tell the system how the voltage at the ADS1115 becomes a value: give two points the sensor is known to produce (from its datasheet). Example for 100 mV/g about a 3 V bias: 3.0 V = 0 g and 3.1 V = 1 g. See
         docs/hs-reference-setup.md.
       </p>
       <div className="vz-fieldset vz-fieldset--row">
@@ -113,7 +138,7 @@ function MappingForm() {
         <label>
           Low-pass in front of the pin · cutoff (Hz)
           <input inputMode="decimal" value={form.lp} onChange={(e) => set({ lp: e.target.value })} placeholder="none" />
-          <small>1 / (2π · R · C). 1 kΩ with 0.47 µF is 339 Hz. Leave empty if there is none.</small>
+          <small>1 / (2π · R · C). 10 kΩ with 47 nF is 339 Hz. Leave empty if there is none.</small>
         </label>
         <label>
           AC-coupling high-pass · cutoff (Hz)
@@ -153,145 +178,31 @@ function Stat({ title, value, unit, note }: { title: string; value: string; unit
   );
 }
 
-interface Pair {
-  hs: number;
-  mpu: number;
-}
-
-function Compare({ hs, mpu, axis, setAxis, pairs }: { hs: HsFrame; mpu: LiveFrame | null; axis: AxisKey; setAxis: (a: AxisKey) => void; pairs: Pair[] }) {
-  const mHz = mpu ? dominantHz(mpu.spectrum.hz, mpu.spectrum[axis]) : null;
-  const hHz = dominantHz(hs.spectrum.hz, hs.spectrum.v);
-  const sumHs = pairs.reduce((a, p) => a + p.hs, 0);
-  const sumMpu = pairs.reduce((a, p) => a + p.mpu, 0);
-  const avg = pairs.length >= 5 ? diffPct(sumMpu, sumHs) : null;
-  return (
-    <section className="vz-card" aria-label="Comparison">
-      <div className="vz-card__head">
-        <div>
-          <h2>GY-521 against the reference</h2>
-          <p>Both read the same machine in the 10–250 Hz band. The reference sensor is taken as the true value.</p>
-        </div>
-        <label className="vz-field">
-          GY-521 axis to compare
-          <select value={axis} onChange={(e) => setAxis(e.target.value as AxisKey)}>
-            {AXES.map((k) => (
-              <option key={k} value={k}>
-                {k.toUpperCase()}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      {!mpu ? (
-        <p role="status">Levelling the GY-521 against gravity. Hold it still…</p>
-      ) : (
-        <table className="vz-table vz-table--compact">
-          <thead>
-            <tr>
-              <th scope="col">Value</th>
-              <th scope="col">Reference</th>
-              <th scope="col">GY-521 ({axis.toUpperCase()})</th>
-              <th scope="col">GY-521 vs reference</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th scope="row">Velocity RMS (mm/s)</th>
-              <td>{num(hs.rms)}</td>
-              <td>{num(mpu.rms[axis])}</td>
-              <td>
-                <b>{signed(diffPct(mpu.rms[axis], hs.rms))}</b>
-              </td>
-            </tr>
-            <tr>
-              <th scope="row">Displacement p-p (µm)</th>
-              <td>{num(hs.displacement, 1)}</td>
-              <td>{num(mpu.displacement[axis], 1)}</td>
-              <td>
-                <b>{signed(diffPct(mpu.displacement[axis], hs.displacement))}</b>
-              </td>
-            </tr>
-            <tr>
-              <th scope="row">Strongest frequency (Hz)</th>
-              <td>{hHz === null ? '—' : num(hHz, 1)}</td>
-              <td>{mHz === null ? '—' : num(mHz, 1)}</td>
-              <td>
-                <b>{hHz !== null && mHz !== null ? `${mHz - hHz > 0 ? '+' : ''}${(mHz - hHz).toFixed(1)} Hz` : '—'}</b>
-              </td>
-            </tr>
-            <tr>
-              <th scope="row">
-                Velocity RMS, average of the last {pairs.length} seconds
-              </th>
-              <td>{pairs.length ? num(sumHs / pairs.length) : '—'}</td>
-              <td>{pairs.length ? num(sumMpu / pairs.length) : '—'}</td>
-              <td>
-                <b>{signed(avg)}</b>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      )}
-      <p className="vz-hint">
-        Compare while the machine runs steadily, and read the averaged row. A single second moves with the machine itself. Choose the GY-521 axis that points the same way as the reference sensor.
-      </p>
-    </section>
-  );
-}
-
 export function Reference() {
   const measure = useMeasure();
   const [running, setRunning] = useState(false);
-  const [compare, setCompare] = useState(true);
-  const [axis, setAxis] = useState<AxisKey>('z');
   const [hs, setHs] = useState<HsState | null>(null);
-  const [mpu, setMpu] = useState<LiveFrame | null>(null);
-  const [pairs, setPairs] = useState<Pair[]>([]);
   const [error, setError] = useState<ApiError | null>(null);
+  const [point, setPoint] = useState('');
+  const [rpm, setRpm] = useState('');
+  const [supply, setSupply] = useState('');
   const hsHandle = useRef<HsHandle | null>(null);
-  const mpuHandle = useRef<LiveHandle | null>(null);
-  const lastMpu = useRef<LiveFrame | null>(null);
-  const lastAt = useRef('');
-  const axisRef = useRef(axis);
-  axisRef.current = axis;
+  const positive = (v: string) => (Number(v) > 0 ? Number(v) : null);
+  const info: ReferenceInfo = { point, rpm: positive(rpm), supplyHz: positive(supply) };
 
   useEffect(() => {
     if (!running) return;
     setHs(null);
-    setMpu(null);
-    setPairs([]);
     setError(null);
-    lastMpu.current = null;
-    lastAt.current = '';
-    const fail = (e: ApiError) => {
+    hsHandle.current = measure.startHs({ rpm: positive(rpm), supplyHz: positive(supply) }, setHs, (e) => {
       setError(e);
       setRunning(false);
-    };
-    hsHandle.current = measure.startHs({ rpm: null, supplyHz: null }, (st) => {
-      setHs(st);
-      const f = st.frame;
-      if (f && f.at !== lastAt.current) {
-        lastAt.current = f.at;
-        const m = lastMpu.current;
-        if (m) setPairs((p) => [...p, { hs: f.rms, mpu: m.rms[axisRef.current] }].slice(-KEEP));
-      }
-    }, fail);
-    if (compare) {
-      try {
-        mpuHandle.current = measure.startLive(PROBE, (f) => {
-          lastMpu.current = f;
-          setMpu(f);
-        }, fail);
-      } catch (e) {
-        fail(e instanceof ApiError ? e : new ApiError('network', 0, String(e)));
-      }
-    }
+    });
     return () => {
       hsHandle.current?.cancel();
-      mpuHandle.current?.cancel();
-      hsHandle.current = mpuHandle.current = null;
+      hsHandle.current = null;
     };
-    // `compare` is only read when starting: changing it while running must not restart the session
+    // rpm and supply are read when starting; their fields are disabled while running
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [measure, running]);
 
@@ -302,7 +213,7 @@ export function Reference() {
       <div className="vz-card__head">
         <div>
           <h2 id="vz-ref-h">Reference sensor (Hansford HS-421T)</h2>
-          <p>Live signal from the industrial sensor, read through an ADS1115 ADC. Use it to check whether the GY-521 reads the same vibration.</p>
+          <p>Live signal from the industrial sensor, read through an ADS1115 ADC. It shows the same quantities as a normal measurement, so a saved result can be compared with the GY-521 later.</p>
         </div>
         <div className="vz-row">
           {frame && running && (
@@ -324,9 +235,20 @@ export function Reference() {
         <summary>Sensor mapping</summary>
         <MappingForm />
       </details>
-      <label className="vz-check">
-        <input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} disabled={running} /> Also read the GY-521 and compare (starting stops any other live measurement)
-      </label>
+      <div className="vz-fieldset vz-fieldset--row">
+        <label>
+          Measurement point
+          <input value={point} onChange={(e) => setPoint(e.target.value)} placeholder="e.g. motor 1, drive-end bearing" />
+        </label>
+        <label>
+          Speed (rpm)
+          <input inputMode="decimal" value={rpm} onChange={(e) => setRpm(e.target.value)} disabled={running} placeholder="none" />
+        </label>
+        <label>
+          Supply (Hz)
+          <input inputMode="decimal" value={supply} onChange={(e) => setSupply(e.target.value)} disabled={running} placeholder="none" />
+        </label>
+      </div>
       {error && <ErrorNote error={error} />}
       {hs && !hs.configured && (
         <p className="vz-note vz-note--bad" role="alert">
@@ -338,8 +260,11 @@ export function Reference() {
       {frame && (
         <>
           <div className="vz-grid vz-grid--stats">
-            <Stat title="Velocity RMS" value={num(frame.rms)} unit="mm/s" note={`last 20 s: ${num(frame.min20)}–${num(frame.max20)}`} />
+            <Stat title="Velocity RMS" value={num(frame.rms)} unit="mm/s" />
             <Stat title="Displacement p-p" value={num(frame.displacement, 1)} unit="µm" />
+            <Stat title="Min, 20 s" value={num(frame.min20)} unit="mm/s" />
+            <Stat title="Mean, 20 s" value={num(frame.mean20)} unit="mm/s" />
+            <Stat title="Max, 20 s" value={num(frame.max20)} unit="mm/s" />
             <Stat title="Peak acceleration" value={num(frame.peakAccel)} unit="m/s²" />
             <Stat title="Samples lost" value={num(frame.dropPct, 1)} unit="%" note={`${frame.sampleRateHz.toFixed(0)} Hz · ${frame.adcBits}-bit`} />
           </div>
@@ -350,7 +275,7 @@ export function Reference() {
           </p>
           {(frame.clipping || frame.dropPct > 1) && (
             <p className="vz-note vz-note--bad" role="alert">
-              {frame.clipping ? 'The signal reaches the ends of the ADS1115 input range, so the values are cut off. Lower the gain or check the bias. ' : ''}
+              {frame.clipping ? 'The signal reaches the ends of the ADS1115 input range, so the values are cut off. The reading stops at the 3.3 V supply: check the sensor bias. ' : ''}
               {frame.dropPct > 1 ? 'More than 1% of the samples were lost between the ADS1115 and the Pi. Check the wiring and the I2C bus speed.' : ''}
             </p>
           )}
@@ -364,7 +289,32 @@ export function Reference() {
               <SignalChart label="Reference velocity spectrum" xs={frame.spectrum.hz} series={{ x: frame.spectrum.v, y: [], z: [] }} shown={ONLY_X} unit="Hz" tickStep={50} />
             </div>
           </div>
-          {compare && <Compare hs={frame} mpu={mpu} axis={axis} setAxis={setAxis} pairs={pairs} />}
+          {frame.peaks.length > 0 && (
+            <table className="vz-table vz-table--compact" aria-label="Vibration at motor frequencies">
+              <thead>
+                <tr>
+                  <th scope="col">Frequency</th>
+                  <th scope="col">Hz</th>
+                  <th scope="col">mm/s</th>
+                </tr>
+              </thead>
+              <tbody>
+                {frame.peaks.map((p) => (
+                  <tr key={p.label}>
+                    <th scope="row">{p.label}</th>
+                    <td>{p.hz.toFixed(1)}</td>
+                    <td>{p.v.toFixed(2)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <div className="vz-row">
+            <button type="button" className="vz-btn" disabled={!hs?.configured} onClick={() => download(`reference-${Date.now()}.csv`, referenceCsv(frame, info))}>
+              Save result (CSV)
+            </button>
+            <span className="vz-hint">{hs?.configured ? 'Saves the values shown now. You can press it while reading or after Stop.' : 'Save the sensor mapping first.'}</span>
+          </div>
         </>
       )}
     </section>
