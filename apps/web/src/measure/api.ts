@@ -14,6 +14,9 @@ import type {
   CollectPreview,
   DeviceCard,
   DeviceDetails,
+  HsConfig,
+  HsHandle,
+  HsState,
   LiveFrame,
   LiveHandle,
   LiveOptions,
@@ -61,6 +64,11 @@ export interface MeasureApi {
   startCollect(cfg: CollectConfig, cb: CollectCallbacks): CollectHandle;
   /** URL of the zip with every recording, or null when the mode cannot download. */
   collectArchiveUrl: string | null;
+  /** Reference sensor (HS-421T through an Arduino), super_admin only. */
+  hsConfig(): Promise<HsConfig>;
+  saveHsConfig(cfg: HsConfig): Promise<HsConfig>;
+  /** Start reading it; `onState` gets every poll (about once a second) until cancel() or an error. */
+  startHs(setup: { rpm: number | null; supplyHz: number | null }, onState: (s: HsState) => void, onError: (e: ApiError) => void): HsHandle;
   network(): Promise<NetworkOverview>;
   connectWifi(ssid: string, password: string): Promise<void>;
   connectSaved(ssid: string): Promise<void>;
@@ -115,7 +123,51 @@ const LIVE_ERRORS: Record<string, string> = {
   not_running: 'Live measurement is not running. Start again.',
 };
 
+const HS_ERRORS: Record<string, string> = {
+  hs_unavailable: 'Cannot read the reference sensor. Check the USB cable to the Arduino and that it runs the VIMPAC reference firmware.',
+  hs_bad_config: 'The sensor mapping is not valid. Check the two points.',
+  internal: 'Could not read the reference sensor. Please try again.',
+  forbidden: 'Calibration is for super admins only.',
+};
+
 const POLL_MS = 1000;
+
+function realStartHs(setup: { rpm: number | null; supplyHz: number | null }, onState: (s: HsState) => void, onError: (e: ApiError) => void): HsHandle {
+  let over = false;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const stopPolling = () => {
+    over = true;
+    if (timer) clearInterval(timer);
+  };
+  const fail = (e: unknown) => {
+    stopPolling();
+    const err = e instanceof ApiError ? e : new ApiError('network', 0, String(e));
+    onError(new ApiError(err.kind, err.status, HS_ERRORS[err.code ?? ''] ?? err.message, err.code));
+  };
+  const poll = async () => {
+    try {
+      const st = await request<HsState>('GET', '/calibration/hs/frame');
+      if (over) return;
+      if (st.state === 'error') return fail(new ApiError('http', 503, '', st.message ?? 'internal'));
+      if (st.state === 'idle') return fail(new ApiError('http', 409, 'Reading the reference sensor has stopped. Start again.', 'idle'));
+      onState(st);
+    } catch (e) {
+      fail(e);
+    }
+  };
+  request('POST', '/calibration/hs/start', { rpm: setup.rpm, supply_hz: setup.supplyHz })
+    .then(() => {
+      if (!over) timer = setInterval(() => void poll(), POLL_MS);
+    })
+    .catch(fail);
+  return {
+    cancel: () => {
+      const running = !over;
+      stopPolling();
+      if (running) request('POST', '/calibration/hs/stop').catch(() => undefined);
+    },
+  };
+}
 
 function realStartLive(setup: MachineSetup, onFrame: (f: LiveFrame) => void, onError?: (e: ApiError) => void, opts: LiveOptions = {}): LiveHandle {
   let over = false;
@@ -217,6 +269,9 @@ export const realMeasureApi: MeasureApi = {
   deleteRecording: (f) => request('DELETE', recordingPath(f)),
   collectArchiveUrl: '/api/v1/collect/archive.zip',
   startCollect: realStartCollect,
+  hsConfig: () => request<HsConfig>('GET', '/calibration/hs/config'),
+  saveHsConfig: (cfg) => request<HsConfig>('PUT', '/calibration/hs/config', cfg),
+  startHs: realStartHs,
   network: async () => toOverview(await request<OverviewDto>('GET', '/network/overview')),
   connectWifi: (ssid, password) => request('POST', '/network/wifi/connect', { ssid, password }).then(() => undefined),
   connectSaved: (ssid) => request('POST', '/network/wifi/saved/connect', { ssid }).then(() => undefined),

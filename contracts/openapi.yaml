@@ -30,6 +30,7 @@ tags:
   - {name: baseline}
   - {name: collect}
   - {name: measure}
+  - {name: calibration}
   - {name: detector}
   - {name: network}
   - {name: health}
@@ -863,6 +864,75 @@ paths:
       summary: Stop live measuring and release the sensor. Always 204.
       responses:
         '204': {description: Stopped}
+  /calibration/hs/config:
+    get:
+      tags: [calibration]
+      summary: |
+        Reference sensor (Hansford HS-421T through an Arduino on USB serial): how volts at the ADC map to the
+        physical value. super_admin only. Stored in the collect folder; defaults are placeholders to be set from the
+        datasheet (docs/hs-reference-setup.md).
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HsConfig'}
+        '403': {$ref: '#/components/responses/Error'}
+    put:
+      tags: [calibration]
+      summary: Save the reference sensor mapping (super_admin, audited). Applies to the next start.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/HsConfig'}
+      responses:
+        '200':
+          description: The mapping now stored
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HsConfig'}
+        '403': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+  /calibration/hs/start:
+    post:
+      tags: [calibration]
+      summary: |
+        Start live reading of the reference sensor (super_admin, audited). Opens the serial port of the Arduino
+        (env VIMPAC_HS_PORT, default /dev/ttyACM0); it does not touch the MPU-6050, so a live measurement and this
+        can run together. A running session is restarted. 503 hs_unavailable is reported through the frame state
+        (error / message). If nothing polls /calibration/hs/frame for 30 s the session ends by itself.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                rpm: {type: [number, 'null'], exclusiveMinimum: 0}
+                supply_hz: {type: [number, 'null'], exclusiveMinimum: 0}
+      responses:
+        '202': {description: Accepted}
+        '403': {$ref: '#/components/responses/Error'}
+  /calibration/hs/frame:
+    get:
+      tags: [calibration]
+      summary: Latest state and frame (poll about once a second). Also keeps the session alive. super_admin only.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HsState'}
+        '403': {$ref: '#/components/responses/Error'}
+  /calibration/hs/stop:
+    post:
+      tags: [calibration]
+      summary: Stop reading the reference sensor and close the serial port. Always 204 (super_admin).
+      responses:
+        '204': {description: Stopped}
+        '403': {$ref: '#/components/responses/Error'}
   /network/overview:
     get:
       tags: [network]
@@ -1222,6 +1292,75 @@ components:
           type: array
           items: {$ref: '#/components/schemas/Event'}
         device: {$ref: '#/components/schemas/DeviceInfo'}
+    HsPoint:
+      type: object
+      additionalProperties: false
+      required: [volts, value]
+      properties:
+        volts: {type: number, minimum: 0, maximum: 10, description: Voltage at the Arduino ADC pin (after any shunt or divider)}
+        value: {type: number, description: Physical value at that voltage, in the unit of `quantity`}
+    HsConfig:
+      type: object
+      additionalProperties: false
+      required: [quantity, a, b]
+      description: |
+        Straight line through two known points (value = a.value + (volts - a.volts) * (b.value - a.value) / (b.volts - a.volts)).
+        Works for a voltage output (e.g. 100 mV/g about a 3 V bias) and for 4-20 mA through a shunt resistor.
+      properties:
+        quantity: {type: string, enum: [accel_g, velocity_mms], description: What the sensor outputs. accel_g is integrated once for velocity; velocity_mms is used as velocity and differentiated for acceleration.}
+        a: {$ref: '#/components/schemas/HsPoint'}
+        b: {$ref: '#/components/schemas/HsPoint'}
+    HsState:
+      type: object
+      required: [state, message, frame, config, configured]
+      properties:
+        state: {type: string, enum: [idle, connecting, running, error]}
+        configured: {type: boolean, description: 'false until a mapping was saved with PUT /calibration/hs/config; the default is a placeholder and must not be trusted'}
+        message: {type: [string, 'null'], description: 'error code: hs_unavailable (port missing / no answer), hs_bad_config, internal'}
+        frame:
+          oneOf:
+            - {$ref: '#/components/schemas/HsFrame'}
+            - {type: 'null'}
+        config: {$ref: '#/components/schemas/HsConfig'}
+    HsFrame:
+      type: object
+      description: |
+        One second of the reference sensor, camelCase like LiveMeasureFrame. One channel: velocity in mm/s (band
+        10-250 Hz, same chain as the MPU-6050 so the two compare), displacement peak-to-peak in um, waveform last 3 s
+        at 100 points/s, spectrum 0-200 Hz step 0.5 Hz (peak mm/s). No gravity levelling and no noise profile.
+      required: [elapsedSec, rms, displacement, level, min20, mean20, max20, peakAccel, dropPct, clipping, sampleRateHz, adcBits, waveform, spectrum, peaks, at]
+      properties:
+        elapsedSec: {type: number}
+        rms: {type: number, description: Velocity RMS mm/s over the last 3 s}
+        displacement: {type: number, description: Peak-to-peak displacement um over the last 3 s}
+        level: {type: number}
+        min20: {type: number}
+        mean20: {type: number}
+        max20: {type: number}
+        peakAccel: {type: number, description: Largest acceleration m/s^2 in the last 3 s}
+        dropPct: {type: number, description: Percent of samples lost (gaps in the Arduino sequence number or bad checksums) since the last frame}
+        clipping: {type: boolean, description: The ADC reached 0 or full scale}
+        sampleRateHz: {type: number, description: Output rate the Arduino reported (its own clock, not checked against the Pi)}
+        adcBits: {type: integer, description: Bits needed for the full-scale count of one sample (the Arduino sums 8 conversions, so 13 for a 10-bit ADC)}
+        waveform:
+          type: object
+          properties:
+            t: {type: array, items: {type: number}}
+            v: {type: array, items: {type: number}}
+        spectrum:
+          type: object
+          properties:
+            hz: {type: array, items: {type: number}}
+            v: {type: array, items: {type: number}}
+        peaks:
+          type: array
+          items:
+            type: object
+            properties:
+              label: {type: string}
+              hz: {type: number}
+              v: {type: number}
+        at: {type: string}
     LiveFrame:
       type: object
       description: WebSocket message. Shape TBD with sensor-signal.

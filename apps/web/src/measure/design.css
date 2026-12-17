@@ -176,9 +176,12 @@
 }
 .vz-btn:hover:not(:disabled) { background: #f6f7fa; }
 .vz-btn:disabled { color: var(--ink-3); border-style: dashed; cursor: not-allowed; background: #f6f7fa; }
-.vz-btn--primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 600; }
-.vz-btn--primary:hover:not(:disabled) { background: #1a4fe0; }
-.vz-btn--primary:disabled { background: #e1e6f2; border-color: #e1e6f2; color: #5a6379; border-style: solid; }
+/* `.vz` in front: `.vz a { color: inherit }` would otherwise turn the text of link buttons navy on blue */
+.vz .vz-btn--primary,
+.vz .vz-btn--primary:visited,
+.vz .vz-btn--primary:hover { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 600; }
+.vz .vz-btn--primary:hover:not(:disabled) { background: #1a4fe0; }
+.vz .vz-btn--primary:disabled { background: #e1e6f2; border-color: #e1e6f2; color: #5a6379; border-style: solid; }
 .vz-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .vz-chip { min-height: var(--tap); padding: 0 16px; border-radius: 10px; font-size: 13px; font-weight: 500; border: 1px solid var(--line-2); background: #fff; color: var(--ink-2); cursor: pointer; }
 .vz-chip[aria-pressed='true'] { border-color: var(--blue); background: var(--blue-tint); color: var(--blue-ink); font-weight: 600; }
@@ -361,3 +364,8 @@ td.vz-delta { display: table-cell; font-size: 13px; }
 .vz-day .vz-note { margin-top: 10px; font-weight: 400; }
 .vz-btn--danger { color: var(--bad-ink); border-color: #f0c4bf; }
 .vz-btn--danger:hover { background: #fdf0ee; }
+
+.vz-check { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--ink-2); min-height: var(--tap); }
+.vz-check input { width: 20px; height: 20px; accent-color: var(--blue); }
+.vz-card details > summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--navy); min-height: var(--tap); display: flex; align-items: center; }
+.vz-card details[open] > summary { margin-bottom: 8px; }

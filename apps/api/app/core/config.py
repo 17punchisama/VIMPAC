@@ -67,6 +67,7 @@ class Settings:
         False  # VIMPAC_REAL_SENSOR=1: probe the MPU-6050 for /device/status (set by the Pi compose file)
     )
     collect_dir: str = "/data/collect"  # training-data CSVs (VIMPAC_COLLECT_DIR); inside the writable /data volume
+    hs_port: str = "/dev/ttyACM0"  # VIMPAC_HS_PORT: USB serial port of the Arduino that reads the HS reference sensor
     web_dir: str = ""  # built dashboard (VIMPAC_WEB_DIR, /app/web in the image); empty/no index.html = static off
     time_synced: bool = False  # conservative: unsynced until a trusted source says otherwise
 
@@ -118,6 +119,7 @@ class Settings:
             collect_dir=e.get("VIMPAC_COLLECT_DIR", d.collect_dir),
             models_dir=e.get("VIMPAC_MODELS_DIR", d.models_dir),
             real_sensor=_bool(e.get("VIMPAC_REAL_SENSOR"), d.real_sensor),
+            hs_port=e.get("VIMPAC_HS_PORT", d.hs_port),
             web_dir=e.get("VIMPAC_WEB_DIR", d.web_dir),
             time_synced=_bool(e.get("VIMPAC_TIME_SYNCED"), d.time_synced),
         )

@@ -147,6 +147,11 @@ describe('design colours', () => {
     for (const [fg, bg] of pairs) expect(ratio(fg, bg), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
   });
 
+  it('keeps white text on every solid blue button, links included', () => {
+    // `.vz a { color: inherit }` must not win over the primary button colour
+    expect(css).toMatch(/\.vz \.vz-btn--primary,\s*\.vz \.vz-btn--primary:visited,\s*\.vz \.vz-btn--primary:hover \{[^}]*color: #fff/);
+  });
+
   it('uses a 44px tap target', () => {
     expect(css).toMatch(/--tap:\s*44px/);
     expect(css).toMatch(/\.vz-btn\s*\{[^}]*min-height:\s*var\(--tap\)/);

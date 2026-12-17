@@ -6,7 +6,7 @@ import { ApiError } from '../api/client';
 import { NOT_AVAILABLE_CODE } from './api';
 import { useMeasure } from './context';
 
-type Icon = 'grid' | 'pulse' | 'clock' | 'wifi' | 'gear' | 'flask' | 'scan' | 'menu' | 'close' | 'collapse' | 'expand' | 'logout' | 'axes';
+type Icon = 'grid' | 'pulse' | 'clock' | 'wifi' | 'gear' | 'flask' | 'scan' | 'menu' | 'close' | 'collapse' | 'expand' | 'logout' | 'axes' | 'sliders';
 
 const PATHS: Record<Icon, ReactNode> = {
   grid: (
@@ -43,6 +43,7 @@ const PATHS: Record<Icon, ReactNode> = {
   collapse: <path d="M11 6l-6 6 6 6M19 6l-6 6 6 6" />,
   expand: <path d="M13 6l6 6-6 6M5 6l6 6-6 6" />,
   logout: <path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3M10 16l-4-4 4-4M6 12h10" />,
+  sliders: <path d="M4 7h9M17 7h3M4 17h3M11 17h9M13 4v6M7 14v6" />,
   axes: <path d="M12 13V3M12 13l-8 5M12 13l8 5M10 5l2-2 2 2M5 15.5L4 18l2.6.4M18 15.5l2 2.5-2.6.4" />,
 };
 
@@ -140,6 +141,9 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
               )}
               {admin && (
                 <NavLink href="#/motion" icon="axes" current={name === 'motion'}>6-axis motion</NavLink>
+              )}
+              {admin && (
+                <NavLink href="#/calibration" icon="sliders" current={name === 'calibration'}>Calibration</NavLink>
               )}
             </nav>
           </div>

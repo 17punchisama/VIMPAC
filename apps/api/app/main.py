@@ -10,7 +10,8 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from fastapi import FastAPI, Request, Response
 
 from app.api.deps import STATE_CHANGING, AppContext, client_ip, origin_allowed
-from app.api.routes import auth, collect, device, machines, measure
+from app.api.routes import auth, calibration, collect, device, machines, measure
+from app.calibration.hs import HsConfigStore, HsMeasurer, SerialPort
 from app.collect.manager import CollectManager
 from app.core.clientip import parse_trusted_proxies
 from app.core.config import Settings
@@ -64,6 +65,8 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             predictor=Predictor.load(settings.models_dir) if settings.models_dir else None,
             noise_profile_dir=settings.collect_dir,
         )
+    if services.hs is None:
+        services.hs = HsMeasurer(HsConfigStore(settings.collect_dir), lambda: SerialPort(settings.hs_port))
     # One sensor, two users: a recording ends a running live session; live cannot start during a recording.
     services.live_measure.collect_busy = services.collect.busy
     services.collect.before_start = services.live_measure.stop
@@ -127,6 +130,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         machines.router,
         collect.router,
         measure.router,
+        calibration.router,
     )
     for r in (*routers, device.ws_router):
         app.include_router(r, prefix=API_PREFIX)
