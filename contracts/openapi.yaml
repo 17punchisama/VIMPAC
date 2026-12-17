@@ -868,7 +868,7 @@ paths:
     get:
       tags: [calibration]
       summary: |
-        Reference sensor (Hansford HS-421T through an Arduino on USB serial): how volts at the ADC map to the
+        Reference sensor (Hansford HS-421T through an ADS1115 ADC on I2C): how volts at the ADC map to the
         physical value. super_admin only. Stored in the collect folder; defaults are placeholders to be set from the
         datasheet (docs/hs-reference-setup.md).
       responses:
@@ -898,8 +898,8 @@ paths:
     post:
       tags: [calibration]
       summary: |
-        Start live reading of the reference sensor (super_admin, audited). Opens the serial port of the Arduino
-        (env VIMPAC_HS_PORT, default /dev/ttyACM0); it does not touch the MPU-6050, so a live measurement and this
+        Start live reading of the reference sensor (super_admin, audited). Starts the ADS1115
+        (I2C bus env VIMPAC_HS_I2C_BUS, ready pin VIMPAC_HS_RDY_GPIO); it does not touch the MPU-6050, so a live measurement and this
         can run together. A running session is restarted. 503 hs_unavailable is reported through the frame state
         (error / message). If nothing polls /calibration/hs/frame for 30 s the session ends by itself.
       requestBody:
@@ -1297,7 +1297,7 @@ components:
       additionalProperties: false
       required: [volts, value]
       properties:
-        volts: {type: number, minimum: 0, maximum: 10, description: Voltage at the Arduino ADC pin (after any shunt or divider)}
+        volts: {type: number, minimum: 0, maximum: 10, description: Differential voltage AIN0 - AIN1 at the ADS1115}
         value: {type: number, description: Physical value at that voltage, in the unit of `quantity`}
     HsConfig:
       type: object
@@ -1315,22 +1315,22 @@ components:
           exclusiveMinimum: 0
           maximum: 100000
           description: |
-            -3 dB cutoff of the analog low-pass in front of the Arduino pin (RC: 1 / (2 pi R C)), or null for none.
-            Together with the Arduino's 8-sample averaging it lowers the reading as frequency rises; the device
+            -3 dB cutoff of the analog low-pass in front of the ADS1115 input (RC: 1 / (2 pi R C)), or null for none.
+            Together with the ADS1115's averaging over one conversion it lowers the reading as frequency rises; the device
             divides that known response out inside 10-250 Hz (zero-phase, magnitude only) so velocity, displacement
             and spectrum are not read low. Absent = null = no correction for this filter.
         highpass_hz:
           type: [number, 'null']
           exclusiveMinimum: 0
           maximum: 100000
-          description: -3 dB cutoff of the AC-coupling high-pass in front of the Arduino pin, or null for none (DC-coupled). Corrected the same way.
+          description: -3 dB cutoff of the AC-coupling high-pass in front of the ADS1115 input, or null for none (DC-coupled). Corrected the same way.
     HsState:
       type: object
       required: [state, message, frame, config, configured]
       properties:
         state: {type: string, enum: [idle, connecting, running, error]}
         configured: {type: boolean, description: 'false until a mapping was saved with PUT /calibration/hs/config; the default is a placeholder and must not be trusted'}
-        message: {type: [string, 'null'], description: 'error code: hs_unavailable (port missing / no answer), hs_bad_config, internal'}
+        message: {type: [string, 'null'], description: 'error code: hs_unavailable (converter missing / no ready pulses), hs_bad_config, internal'}
         frame:
           oneOf:
             - {$ref: '#/components/schemas/HsFrame'}
@@ -1352,18 +1352,17 @@ components:
         mean20: {type: number}
         max20: {type: number}
         peakAccel: {type: number, description: Largest acceleration m/s^2 in the last 3 s}
-        dropPct: {type: number, description: Percent of samples lost (gaps in the Arduino sequence number or bad checksums) since the last frame}
-        clipping: {type: boolean, description: The ADC reached 0 or full scale}
-        sampleRateHz: {type: number, description: Output rate the Arduino reported (its own clock, not checked against the Pi)}
+        dropPct: {type: number, description: Percent of samples lost (ready pulses that could not be read) since the last frame}
+        clipping: {type: boolean, description: The ADC reached either end of its input range}
+        sampleRateHz: {type: number, description: Converter rate measured from its ready pulses against the Pi's monotonic clock}
         correction:
           type: object
-          description: What was divided out of this frame so the user can see it (the averaging is reported by the Arduino header, the filters come from HsConfig).
-          required: [oversample, lowpassHz, highpassHz]
+          description: What was divided out of this frame so the user can see it (the filters come from HsConfig; the converter averaging is always corrected).
+          required: [lowpassHz, highpassHz]
           properties:
-            oversample: {type: integer, description: ADC conversions the Arduino averages into one sample (1 = none)}
             lowpassHz: {type: [number, 'null']}
             highpassHz: {type: [number, 'null']}
-        adcBits: {type: integer, description: Bits needed for the full-scale count of one sample (the Arduino sums 8 conversions, so 13 for a 10-bit ADC)}
+        adcBits: {type: integer, description: Resolution of one sample (16 for the ADS1115)}
         waveform:
           type: object
           properties:

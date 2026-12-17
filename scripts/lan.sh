@@ -11,7 +11,7 @@ hs="$root/infrastructure/docker-compose.hs.yml"
 
 dc() {
   local files=(-f "$base" -f "$lan") envopt=()
-  # Calibration only: map the Arduino that reads the HS reference sensor (docs/hs-reference-setup.md)
+  # Calibration only: map the ADS1115 that reads the HS reference sensor (docs/hs-reference-setup.md)
   if [ "${VIMPAC_HS_REFERENCE:-}" = "1" ] || grep -qs '^VIMPAC_HS_REFERENCE=1' "$root/.env"; then files+=(-f "$hs"); fi
   if [ "${VIMPAC_NO_SENSOR:-}" = "1" ]; then files+=(-f "$nosensor"); export VIMPAC_REAL_SENSOR=false; fi
   [ -f "$root/.env" ] && envopt=(--env-file "$root/.env")

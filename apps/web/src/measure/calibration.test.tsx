@@ -81,7 +81,7 @@ describe('calibration page', () => {
     const form = await screen.findByRole('form', { name: 'Sensor mapping' });
     const bv = within(form).getByLabelText(/Point B · volts/);
     await userEvent.clear(bv);
-    await userEvent.type(bv, '3');
+    await userEvent.type(bv, '0');
     expect(within(form).getByRole('button', { name: 'Save mapping' })).toBeDisabled();
     await userEvent.clear(bv);
     await userEvent.type(bv, '0.6');
@@ -93,7 +93,7 @@ describe('calibration page', () => {
     await open();
     const form = await screen.findByRole('form', { name: 'Sensor mapping' });
     const lp = within(form).getByLabelText(/Low-pass in front of the pin/);
-    expect(lp).toHaveValue('723.4');
+    expect(lp).toHaveValue('338.6');
     await userEvent.clear(lp);
     expect(within(form).getByRole('button', { name: 'Save mapping' })).toBeEnabled();
     await userEvent.type(lp, '0');
@@ -104,7 +104,7 @@ describe('calibration page', () => {
     await open();
     const card = await screen.findByRole('region', { name: /Reference sensor/ });
     await userEvent.click(within(card).getByRole('button', { name: 'Start reading' }));
-    expect(await within(card).findByText(/Corrected for 8× averaging in the Arduino, low-pass 723 Hz, high-pass 1\.6 Hz/)).toBeInTheDocument();
+    expect(await within(card).findByText(/Corrected for the ADS1115.s averaging, low-pass 339 Hz, high-pass 1\.6 Hz/)).toBeInTheDocument();
     await userEvent.click(within(card).getByRole('button', { name: 'Stop' }));
   });
 });

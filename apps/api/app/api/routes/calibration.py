@@ -1,4 +1,4 @@
-"""Calibration screens (super_admin): the reference sensor read through an Arduino (tag calibration)."""
+"""Calibration screens (super_admin): the reference sensor read through an ADS1115 (tag calibration)."""
 
 from __future__ import annotations
 

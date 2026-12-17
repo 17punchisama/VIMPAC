@@ -7,7 +7,7 @@ afterEach(() => {
 });
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-const CFG = { quantity: 'accel_g', a: { volts: 2.5, value: 0 }, b: { volts: 2.6, value: 1 }, lowpass_hz: 723.4, highpass_hz: null } as const;
+const CFG = { quantity: 'accel_g', a: { volts: 0, value: 0 }, b: { volts: 0.1, value: 1 }, lowpass_hz: 338.6, highpass_hz: null } as const;
 
 describe('real reference-sensor client', () => {
   it('reads and saves the mapping', async () => {
@@ -46,7 +46,7 @@ describe('real reference-sensor client', () => {
     expect(states).toHaveLength(2);
   });
 
-  it('turns an unreachable Arduino into a plain explanation', async () => {
+  it('turns an unreachable ADS1115 into a plain explanation', async () => {
     vi.useFakeTimers();
     vi.stubGlobal(
       'fetch',
@@ -56,6 +56,6 @@ describe('real reference-sensor client', () => {
     realMeasureApi.startHs({ rpm: null, supplyHz: null }, () => undefined, (e) => errors.push(e.message));
     await vi.advanceTimersByTimeAsync(1500);
     expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatch(/USB cable to the Arduino/);
+    expect(errors[0]).toMatch(/ADS1115 wiring/);
   });
 });

@@ -1,20 +1,21 @@
-"""Reference sensor (HS-421T through an Arduino): packets, signal chain, session and endpoints."""
+"""Reference sensor (HS-421T through an ADS1115): converter protocol, signal chain, session and endpoints."""
 
 from __future__ import annotations
 
 import math
+import struct
 import time
 from collections import deque
 
 import numpy as np
 import pytest
 
-from app.calibration import hs
+from app.calibration import ads1115, hs
 from app.calibration.hs import (
     HsConfigStore,
     HsError,
     HsMeasurer,
-    PacketStream,
+    SampleClock,
     SamplePlacer,
     compute_hs_frame,
     default_config,
@@ -25,58 +26,50 @@ from app.interfaces import Services
 from app.manage import create_user
 from tests.conftest import API, PASSWORD
 
-FS, MAXC, VREF = 1000.0, 8184, 5.0
-HEADER = b"VIMPAC-HS fs=1000 max=8184 vref=5.000\n"
+FS = 860.0
 G = 9.80665
-
-
-def packet(seq: int, counts: int) -> bytes:
-    b = [seq & 255, seq >> 8, counts & 255, counts >> 8]
-    return bytes([0xA5, *b, b[0] ^ b[1] ^ b[2] ^ b[3]])
+LSB = ads1115.FULL_SCALE_V / 32768
 
 
 def counts_for(volts: np.ndarray) -> np.ndarray:
-    return np.clip(np.round(volts / (VREF / (MAXC + 1))), 0, MAXC)
+    return np.clip(np.round(volts / LSB), -32768, 32767)
 
 
-def accel_counts(freq: float, amp_g: float, seconds: float, bias: float = 2.5, mv_per_g: float = 100.0) -> np.ndarray:
+def accel_counts(freq: float, amp_g: float, seconds: float, bias: float = 0.0, mv_per_g: float = 100.0) -> np.ndarray:
     t = np.arange(int(seconds * FS)) / FS
     return counts_for(bias + amp_g * mv_per_g / 1000.0 * np.sin(2 * np.pi * freq * t))
 
 
-CFG = {"quantity": "accel_g", "a": {"volts": 2.5, "value": 0.0}, "b": {"volts": 2.6, "value": 1.0}}
+CFG = {"quantity": "accel_g", "a": {"volts": 0.0, "value": 0.0}, "b": {"volts": 0.1, "value": 1.0}}
 
 
-# ---------------- packets ----------------
-def test_stream_waits_for_header_even_when_split_and_then_parses_packets():
-    s = PacketStream()
-    assert s.feed(HEADER[:10]) == []
-    assert s.header is None
-    assert s.feed(HEADER[10:] + packet(0, 100) + packet(1, 200)[:3]) == [(0, 100)]
-    assert s.header == (1000, 8184, 5.0, 1)  # no `os=` field: nothing averaged as far as the Pi knows
-    assert s.feed(packet(1, 200)[3:] + packet(2, 8184)) == [(1, 200), (2, 8184)]
+# ---------------- converter protocol ----------------
+def test_line_request_and_events_match_the_kernel_layout():
+    req = ads1115.line_request(17)
+    assert len(req) == 592 and ads1115.GET_LINE_IOCTL == 0xC250B407  # GPIO_V2_GET_LINE_IOCTL
+    assert struct.unpack_from("=I", req, 0) == (17,) and struct.unpack_from("=II", req, 560) == (1, 64)
+    assert ads1115.EVENT.size == 48
+    two = ads1115.EVENT.pack(10, 2, 17, 1, 1) + ads1115.EVENT.pack(20, 2, 17, 5, 5)
+    assert ads1115.last_event(two) == (5, 20)  # the newest one: its conversion is the one in the register
+    assert ads1115.last_event(b"") is None
 
 
-def test_stream_resyncs_after_garbage_and_counts_bad_checksums():
-    s = PacketStream()
-    s.feed(HEADER)
-    bad = bytearray(packet(5, 300))
-    bad[3] ^= 0xFF  # corrupt the value, checksum no longer matches
-    out = s.feed(b"\x00\x01" + packet(4, 10) + bytes(bad) + packet(6, 20))
-    assert out == [(4, 10), (6, 20)]
-    assert s.bad == 1
+def test_conversion_register_is_signed():
+    assert [ads1115.signed16(hi, lo) for hi, lo in ((0x7F, 0xFF), (0x80, 0x00), (0xFF, 0xFF), (0, 1))] == [
+        32767,
+        -32768,
+        -1,
+        1,
+    ]
 
 
-def test_header_reports_how_many_conversions_are_averaged():
-    s = PacketStream()
-    s.feed(b"VIMPAC-HS fs=1000 max=8184 vref=4.870 os=8\n")
-    assert s.header == (1000, 8184, 4.87, 8)
-
-
-def test_sync_byte_inside_the_payload_does_not_break_parsing():
-    s = PacketStream()
-    s.feed(HEADER)
-    assert s.feed(packet(0xA5A5 & 0xFFFF, 0xA5A5)) == [(0xA5A5, 0xA5A5)]
+def test_clock_measures_the_real_rate_even_with_missed_pulses():
+    c = SampleClock()
+    period_ns = 1e9 / 790  # a chip running slow
+    for n in (1, 2, 3, 500, 1581):
+        c.add(n, int(n * period_ns))
+    assert c.span_s() == pytest.approx(2.0, rel=1e-6)
+    assert c.rate() == pytest.approx(790, rel=1e-6)
 
 
 def test_placer_interpolates_gaps_and_reports_loss():
@@ -94,13 +87,13 @@ def test_placer_handles_sequence_wrap_and_restart():
     assert p.add(0, 2) == 1  # wrap-around is not a gap
     for i in range(3):
         p.add(i + 1, 3)
-    p.add(5000, 9)  # far jump: the Arduino restarted
+    p.add(5000, 9)  # far jump: a long stall
     assert list(p.counts) == [9.0]
 
 
 # ---------------- configuration ----------------
 def test_mapping_is_a_line_through_two_points():
-    v = to_value(np.array([2.5, 2.6, 2.4]), CFG)
+    v = to_value(np.array([0.0, 0.1, -0.1]), CFG)
     assert v == pytest.approx([0.0, 1.0, -1.0])
     ma = {
         "quantity": "velocity_mms",
@@ -114,8 +107,8 @@ def test_mapping_is_a_line_through_two_points():
     "bad",
     [
         {**CFG, "quantity": "jerk"},
-        {**CFG, "b": {"volts": 2.5, "value": 1.0}},
-        {**CFG, "b": {"volts": 2.6, "value": 0.0}},
+        {**CFG, "b": {"volts": 0.0, "value": 1.0}},
+        {**CFG, "b": {"volts": 0.1, "value": 0.0}},
         {**CFG, "a": {"volts": float("nan"), "value": 0.0}},
         {"quantity": "accel_g"},
     ],
@@ -137,7 +130,7 @@ def test_store_falls_back_to_placeholder_until_saved(tmp_path):
 
 # ---------------- signal ----------------
 def frame_of(counts, cfg=CFG, setup=None):
-    return compute_hs_frame(counts, FS, MAXC, VREF, cfg, setup or {}, deque(maxlen=20), 6.0, 0.0)
+    return compute_hs_frame(counts, FS, cfg, setup or {}, deque(maxlen=20), 6.0, 0.0)
 
 
 def test_acceleration_sine_gives_the_velocity_and_displacement_of_the_formula():
@@ -150,20 +143,20 @@ def test_acceleration_sine_gives_the_velocity_and_displacement_of_the_formula():
     hz = np.array(fr["spectrum"]["hz"])
     assert hz[int(np.argmax(fr["spectrum"]["v"]))] == pytest.approx(f, abs=0.5)
     assert max(fr["spectrum"]["v"]) == pytest.approx(v_peak, rel=0.05)
-    assert fr["adcBits"] == 13 and not fr["clipping"] and fr["sampleRateHz"] == FS
+    assert fr["adcBits"] == 16 and not fr["clipping"] and fr["sampleRateHz"] == FS
     assert len(fr["waveform"]["t"]) == len(fr["waveform"]["v"]) == 300
 
 
 def test_dc_bias_is_not_vibration():
-    fr = frame_of(accel_counts(40.0, 0.2, 6.0, bias=2.9))  # bias far from the mapping's zero point
+    fr = frame_of(accel_counts(40.0, 0.2, 6.0, bias=0.3))  # offset far from the mapping's zero point
     assert fr["rms"] == pytest.approx(0.2 * G / (2 * math.pi * 40) * 1000 / math.sqrt(2), rel=0.02)
 
 
 def test_velocity_output_is_used_as_velocity():
     f, v_peak = 80.0, 4.0  # mm/s, sensor with 0.1 V per mm/s about 1 V
     t = np.arange(6000) / FS
-    counts = counts_for(1.0 + 0.1 * v_peak * np.sin(2 * np.pi * f * t))
-    cfg = {"quantity": "velocity_mms", "a": {"volts": 1.0, "value": 0.0}, "b": {"volts": 2.0, "value": 10.0}}
+    counts = counts_for(0.4 + 0.1 * v_peak * np.sin(2 * np.pi * f * t))
+    cfg = {"quantity": "velocity_mms", "a": {"volts": 0.4, "value": 0.0}, "b": {"volts": 1.4, "value": 10.0}}
     fr = frame_of(counts, cfg)
     assert fr["rms"] == pytest.approx(v_peak / math.sqrt(2), rel=0.03)
     assert fr["peakAccel"] == pytest.approx(v_peak / 1000 * 2 * math.pi * f, rel=0.05)
@@ -174,65 +167,55 @@ def test_rpm_peaks_and_clipping_and_too_short():
     fr = frame_of(accel_counts(25.0, 0.3, 6.0), setup={"rpm": 1500, "supply_hz": None})
     assert [p["label"] for p in fr["peaks"]][0].startswith("1×")
     assert fr["peaks"][0]["hz"] == 25.0 and fr["peaks"][0]["v"] > 0.5
-    assert frame_of(accel_counts(25.0, 30.0, 6.0))["clipping"]  # 30 g * 0.1 V/g would swing +-3 V past the rails
+    assert frame_of(accel_counts(25.0, 30.0, 6.0))["clipping"]  # 30 g * 0.1 V/g would swing +-3 V past the input range
     assert frame_of(accel_counts(25.0, 0.3, 3.0)) is None
 
 
 # ---------------- the known response of the chain is divided out ----------------
-OS = 8
-
-
 def through_the_chain(freq: float, amp_g: float, lowpass: float | None, highpass: float | None) -> np.ndarray:
-    """What the Arduino delivers for a sensor sine: 8 kHz conversions, optional RC low-pass and AC-coupling high-pass
-    (exact first-order responses on a periodic signal), then the sum of 8 conversions. 6 s, whole cycles."""
-    n = int(6 * FS * OS)
-    t = np.arange(n) / (FS * OS)
-    x = amp_g * 0.1 * np.sin(2 * np.pi * freq * t)  # volts around the bias
-    f = np.fft.rfftfreq(n, 1.0 / (FS * OS))
+    """What the ADS1115 delivers for a sensor sine: optional RC low-pass and AC-coupling high-pass (exact first-order
+    responses on a periodic signal), then the average over each conversion period. 6 s, whole cycles."""
+    over = 16  # simulation points per conversion
+    n = int(6 * FS) * over
+    t = np.arange(n) / (FS * over)
+    x = amp_g * 0.1 * np.sin(2 * np.pi * freq * t)
+    f = np.fft.rfftfreq(n, 1.0 / (FS * over))
     h = np.ones_like(f, dtype=complex)
     if lowpass:
         h /= 1 + 1j * f / lowpass
     if highpass:
         h *= (1j * f / highpass) / (1 + 1j * f / highpass)
-    v = 3.0 + np.fft.irfft(np.fft.rfft(x) * h, n=n)  # the pin sees the bias plus the filtered signal
-    return v.reshape(-1, OS).sum(axis=1) * 1024 / VREF  # sum of 8 ideal 10-bit conversions, no rounding
+    v = np.fft.irfft(np.fft.rfft(x) * h, n=n)
+    return v.reshape(-1, over).mean(axis=1) / LSB
 
 
-def peak_velocity(counts: np.ndarray, cfg: dict, oversample: int = OS) -> float:
-    fr = compute_hs_frame(counts, FS, MAXC, VREF, cfg, {}, deque(maxlen=20), 6.0, 0.0, oversample=oversample)
+def peak_velocity(counts: np.ndarray, cfg: dict) -> float:
+    fr = compute_hs_frame(counts, FS, cfg, {}, deque(maxlen=20), 6.0, 0.0)
     return fr["rms"] * math.sqrt(2)  # peak of the sine; the drawn spectrum stops at 200 Hz, the RMS covers the band
 
 
 @pytest.mark.parametrize("freq", [25.0, 50.0, 100.0, 150.0, 200.0, 240.0])
 def test_amplitude_is_true_across_the_band_after_the_correction(freq):
-    lp, hp = 723.4, 1.6
+    lp, hp = 338.6, 1.6
     truth = 0.5 * G / (2 * math.pi * freq) * 1000  # mm/s peak for a 0.5 g sine
     counts = through_the_chain(freq, 0.5, lp, hp)
-    plain = {**CFG, "lowpass_hz": None, "highpass_hz": None}
     fixed = {**CFG, "lowpass_hz": lp, "highpass_hz": hp}
     assert peak_velocity(counts, fixed) == pytest.approx(truth, rel=0.02)
-    # Without the correction the same data reads low, as the table in docs/hs-reference-setup.md says
-    expected_droop = {25.0: 0.998, 100.0: 0.975, 200.0: 0.903}
-    if freq in expected_droop:
-        assert peak_velocity(counts, plain, oversample=1) / truth == pytest.approx(expected_droop[freq], abs=0.012)
 
 
-def test_correction_is_reported_and_off_without_filters():
+def test_correction_is_reported():
     counts = through_the_chain(100.0, 0.5, None, None)
-    off = {**CFG, "lowpass_hz": None, "highpass_hz": None}
-    fr = compute_hs_frame(counts, FS, MAXC, VREF, off, {}, deque(maxlen=20), 6.0, 0.0, oversample=OS)
-    assert fr["correction"] == {"oversample": OS, "lowpassHz": None, "highpassHz": None}
-    on = compute_hs_frame(
-        counts, FS, MAXC, VREF, {**CFG, "lowpass_hz": 723.4}, {}, deque(maxlen=20), 6.0, 0.0, oversample=OS
-    )
-    assert on["correction"]["lowpassHz"] == 723.4
+    off = compute_hs_frame(counts, FS, CFG, {}, deque(maxlen=20), 6.0, 0.0)
+    assert off["correction"] == {"lowpassHz": None, "highpassHz": None}
+    on = compute_hs_frame(counts, FS, {**CFG, "lowpass_hz": 338.6}, {}, deque(maxlen=20), 6.0, 0.0)
+    assert on["correction"]["lowpassHz"] == 338.6
 
 
 def test_correction_leaves_other_frequencies_and_noise_outside_the_band_alone():
-    x = np.random.default_rng(1).normal(size=(6000, 1))
-    y = hs.equalize(x, FS, OS, 723.4, 1.6)
+    x = np.random.default_rng(1).normal(size=(5160, 1))
+    y = hs.equalize(x, FS, 338.6, 1.6)
     spec_x, spec_y = np.fft.rfft(x, axis=0), np.fft.rfft(y, axis=0)
-    freqs = np.fft.rfftfreq(6000, 1 / FS)
+    freqs = np.fft.rfftfreq(5160, 1 / FS)
     out = freqs > 260
     assert np.allclose(spec_x[out], spec_y[out])  # nothing above the band is boosted
 
@@ -248,29 +231,21 @@ def test_filter_cutoffs_are_validated_and_optional():
 
 
 # ---------------- session ----------------
-class FakePort:
-    """Plays the Arduino: answers 'S' with the header, then feeds packets as fast as they are read."""
+class FakeAdc:
+    """Plays the ADS1115: one numbered, timestamped sample per pulse, as fast as they are read."""
 
     def __init__(self, counts: np.ndarray, silent_after: int | None = None) -> None:
-        self.counts, self.pos, self.started, self.closed, self.stopped = counts, 0, False, False, False
-        self.silent_after, self.chunks = silent_after, 0
+        self.counts, self.pos, self.closed = counts, 0, False
+        self.silent_after = silent_after
 
-    def write(self, data: bytes) -> None:
-        if data == b"S":
-            self.started = True
-        if data == b"X":
-            self.stopped = True
-
-    def read(self, timeout: float) -> bytes:
+    def read(self, timeout: float) -> list[tuple[int, int, int]]:
+        if self.silent_after is not None and self.pos >= self.silent_after:
+            time.sleep(0.01)
+            return []
         time.sleep(0.001)
-        if not self.started:
-            return b""
-        out = b"" if self.pos else HEADER
-        if self.silent_after is not None and self.chunks >= self.silent_after:
-            return out
-        self.chunks += 1
+        out = []
         for _ in range(250):
-            out += packet(self.pos & 0xFFFF, int(self.counts[self.pos % len(self.counts)]))
+            out.append((self.pos + 1, int(self.counts[self.pos % len(self.counts)]), int(self.pos * 1e9 / FS)))
             self.pos += 1
         return out
 
@@ -288,8 +263,8 @@ def wait_for(cond, seconds=8.0):
 
 
 def test_session_streams_frames_then_releases_the_port(tmp_path):
-    port = FakePort(accel_counts(50.0, 0.5, 6.0))
-    m = HsMeasurer(HsConfigStore(str(tmp_path)), lambda: port)
+    adc = FakeAdc(accel_counts(50.0, 0.5, 6.0))
+    m = HsMeasurer(HsConfigStore(str(tmp_path)), lambda: adc)
     m.start({"rpm": None, "supply_hz": None})
     assert wait_for(lambda: m.frame()["frame"] is not None)
     st = m.frame()
@@ -297,7 +272,7 @@ def test_session_streams_frames_then_releases_the_port(tmp_path):
     assert st["frame"]["rms"] == pytest.approx(0.5 * G / (2 * math.pi * 50) * 1000 / math.sqrt(2), rel=0.03)
     assert st["frame"]["dropPct"] == 0.0
     m.stop()
-    assert port.closed and port.stopped and not m.running()
+    assert adc.closed and not m.running()
     assert m.frame()["state"] == "idle"
 
 
@@ -311,36 +286,34 @@ def test_missing_port_is_reported_as_unavailable(tmp_path):
     assert m.frame()["message"] == "hs_unavailable" and m.frame()["frame"] is None
 
 
-def test_silent_arduino_after_start_is_an_error(tmp_path, monkeypatch):
+def test_pulses_stopping_is_an_error(tmp_path, monkeypatch):
     monkeypatch.setattr(hs, "NO_DATA_S", 0.3)
-    port = FakePort(accel_counts(50.0, 0.5, 6.0), silent_after=4)
-    m = HsMeasurer(HsConfigStore(str(tmp_path)), lambda: port)
+    adc = FakeAdc(accel_counts(50.0, 0.5, 6.0), silent_after=1000)
+    m = HsMeasurer(HsConfigStore(str(tmp_path)), lambda: adc)
     m.start({})
     assert wait_for(lambda: m.frame()["state"] == "error")
     assert m.frame()["message"] == "hs_unavailable"
-    assert port.closed
+    assert adc.closed
 
 
-def test_no_header_means_no_arduino(tmp_path, monkeypatch):
-    monkeypatch.setattr(hs, "CONNECT_S", 0.3)
-    port = FakePort(accel_counts(50.0, 0.5, 1.0))
-    port.started = False
-    port.write = lambda data: None  # never answers
-    m = HsMeasurer(HsConfigStore(str(tmp_path)), lambda: port)
+def test_no_pulses_at_all_is_an_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(hs, "NO_DATA_S", 0.3)
+    adc = FakeAdc(accel_counts(50.0, 0.5, 1.0), silent_after=0)
+    m = HsMeasurer(HsConfigStore(str(tmp_path)), lambda: adc)
     m.start({})
     assert wait_for(lambda: m.frame()["state"] == "error")
-    assert m.frame()["message"] == "hs_unavailable"
+    assert m.frame()["message"] == "hs_unavailable" and adc.closed
 
 
 def test_session_ends_when_nobody_polls(tmp_path):
     t = [0.0]
-    port = FakePort(accel_counts(50.0, 0.5, 6.0))
-    m = HsMeasurer(HsConfigStore(str(tmp_path)), lambda: port, idle_timeout_s=30.0, perf=lambda: t[0])
+    adc = FakeAdc(accel_counts(50.0, 0.5, 6.0))
+    m = HsMeasurer(HsConfigStore(str(tmp_path)), lambda: adc, idle_timeout_s=30.0, perf=lambda: t[0])
     m.start({})
     assert wait_for(lambda: m._state["frame"] is not None)  # noqa: SLF001
     t[0] = 100.0  # the browser went away
     assert wait_for(lambda: not m.running())
-    assert port.closed
+    assert adc.closed
 
 
 # ---------------- endpoints ----------------
@@ -369,15 +342,15 @@ def test_endpoints_need_a_session_and_the_super_admin_role(make_client, method, 
 
 
 def test_super_admin_configures_and_runs_the_reference_sensor(make_client, tmp_path):
-    port = FakePort(accel_counts(50.0, 0.5, 6.0))
+    adc = FakeAdc(accel_counts(50.0, 0.5, 6.0))
     store = HsConfigStore(str(tmp_path / "cfg"))
-    c = make_client(Services(hs=HsMeasurer(store, lambda: port)))
+    c = make_client(Services(hs=HsMeasurer(store, lambda: adc)))
     sign_in(c, "boss", "super_admin")
     assert c.get(f"{API}/calibration/hs/config").json() == default_config()
-    assert default_config()["lowpass_hz"] == 723.4
+    assert default_config()["lowpass_hz"] == 338.6
     r = c.put(f"{API}/calibration/hs/config", json=CFG)
     assert r.status_code == 200 and r.json() == {**CFG, "lowpass_hz": None, "highpass_hz": None}
-    both = {**CFG, "lowpass_hz": 723.4, "highpass_hz": 1.6}
+    both = {**CFG, "lowpass_hz": 338.6, "highpass_hz": 1.6}
     assert c.put(f"{API}/calibration/hs/config", json=both).json() == both
     assert c.put(f"{API}/calibration/hs/config", json={**CFG, "lowpass_hz": 0}).status_code == 422
     assert c.put(f"{API}/calibration/hs/config", json={**CFG, "b": CFG["a"]}).status_code == 422
@@ -388,6 +361,6 @@ def test_super_admin_configures_and_runs_the_reference_sensor(make_client, tmp_p
     assert body["state"] == "running" and body["configured"] is True
     assert body["frame"]["peaks"][0]["hz"] == 25.0
     assert c.post(f"{API}/calibration/hs/stop").status_code == 204
-    assert port.closed
+    assert adc.closed
     actions = [a["action"] for a in c.get(f"{API}/audit").json()]
     assert "calibration.hs_config" in actions and "calibration.hs_start" in actions

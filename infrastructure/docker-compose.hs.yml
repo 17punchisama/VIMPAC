@@ -1,17 +1,23 @@
-# OPTIONAL, for calibration only: lets the app read the HS reference sensor through an Arduino on USB serial.
+# OPTIONAL, for calibration only: lets the app read the HS reference sensor through an ADS1115 on a second I2C bus.
 # Not part of the final hardware (docs/decisions/0013-hs-reference-sensor.md). Use through scripts/lan.sh with
 # VIMPAC_HS_REFERENCE=1 (in the shell or as a line in .env); put this file after docker-compose.lan.yml.
 #
-# Docker refuses to start a container that maps a missing device, so this file is only added when asked for,
-# and the Arduino must be plugged in before `make lan-up`. No privileged mode: one device node and its group.
-#  - VIMPAC_HS_PORT  device of the Arduino on the Pi (default /dev/ttyACM0; clones with a CH340 chip use /dev/ttyUSB0).
-#                    A stable name is under /dev/serial/by-id/ (ls -l /dev/serial/by-id).
-#  - DIALOUT_GID     group id that may open it (getent group dialout | cut -d: -f3; 20 on Raspberry Pi OS)
+# Docker refuses to start a container that maps a missing device, so this file is only added when asked for, and
+# the second I2C bus must be enabled first (docs/hs-reference-setup.md). No privileged mode: two device nodes and
+# their groups. NOTE: a gpiochip node gives access to every free GPIO line of that chip, not only the ready pin.
+#  - VIMPAC_HS_I2C_BUS   bus number of the ADS1115, /dev/i2c-N (check with `i2cdetect -l`, default 3)
+#  - VIMPAC_HS_RDY_GPIO  BCM number of the pin wired to ALERT/RDY (default 17)
+#  - VIMPAC_HS_GPIOCHIP  chip of the 40-pin header (check with `gpioinfo`, default /dev/gpiochip0)
+#  - HS_I2C_GID, HS_GPIO_GID   getent group i2c / gpio | cut -d: -f3
 services:
   app:
     environment:
-      - VIMPAC_HS_PORT=${VIMPAC_HS_PORT:-/dev/ttyACM0}
+      - VIMPAC_HS_I2C_BUS=${VIMPAC_HS_I2C_BUS:-3}
+      - VIMPAC_HS_RDY_GPIO=${VIMPAC_HS_RDY_GPIO:-17}
+      - VIMPAC_HS_GPIOCHIP=${VIMPAC_HS_GPIOCHIP:-/dev/gpiochip0}
     devices:
-      - "${VIMPAC_HS_PORT:-/dev/ttyACM0}:${VIMPAC_HS_PORT:-/dev/ttyACM0}"
+      - "/dev/i2c-${VIMPAC_HS_I2C_BUS:-3}:/dev/i2c-${VIMPAC_HS_I2C_BUS:-3}"
+      - "${VIMPAC_HS_GPIOCHIP:-/dev/gpiochip0}:${VIMPAC_HS_GPIOCHIP:-/dev/gpiochip0}"
     group_add:
-      - "${DIALOUT_GID:-20}"
+      - "${HS_I2C_GID:?set HS_I2C_GID in .env (getent group i2c)}"
+      - "${HS_GPIO_GID:?set HS_GPIO_GID in .env (getent group gpio)}"

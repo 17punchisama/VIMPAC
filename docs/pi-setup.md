@@ -96,7 +96,7 @@ sudo reboot
 ผู้ใช้ `super_admin` คนแรกยังต้องสร้างด้วย `bash scripts/lan.sh create-user <ชื่อ>`
 
 ## Calibration (เฉพาะ super_admin)
-เมนู **Calibration** รวม noise profile ของ GY-521 และการอ่านเซนเซอร์อ้างอิง Hansford HS-421T ผ่าน Arduino เพื่อเทียบความแม่น ต้องต่อวงจรและเปิดใช้ตาม `docs/hs-reference-setup.md` (เป็นอุปกรณ์สอบเทียบชั่วคราว ไม่ใช่ส่วนของระบบจริง)
+เมนู **Calibration** รวม noise profile ของ GY-521 และการอ่านเซนเซอร์อ้างอิง Hansford HS-421T ผ่าน ADS1115 เพื่อเทียบความแม่น ต้องต่อวงจรและเปิดใช้ตาม `docs/hs-reference-setup.md` (เป็นอุปกรณ์สอบเทียบชั่วคราว ไม่ใช่ส่วนของระบบจริง)
 
 ## เก็บข้อมูลฝึกโมเดล
 1. เข้าเว็บ → เมนู **Data collection**
