@@ -1,18 +1,15 @@
-"""Reference sensor for calibration: a Hansford HS-421T read by an Arduino and streamed over USB serial.
+"""Reference sensor for calibration: a Hansford HS-421T read through an ADS1115 ADC on the Pi's second I2C bus.
 
-The HS sensor is analog, so it cannot go to the Pi directly. An Arduino (tools/arduino/hs_reference) samples its
-voltage and sends packets over USB; this module reads them and turns them into the same numbers the MPU-6050
-live view shows (velocity RMS, displacement, spectrum), so the two sensors can be compared on one machine.
+The HS sensor is analog and the Pi has no ADC. The ADS1115 converts continuously and pulses ALERT/RDY after each
+conversion (app.calibration.ads1115); this module measures the real sample rate from those pulses and turns the
+samples into the same numbers the MPU-6050 live view shows (velocity RMS, displacement, spectrum), so the two
+sensors can be compared on one machine.
 
-Wire format (see tools/arduino/hs_reference/hs_reference.ino):
-    Pi -> Arduino  'S' start, 'X' stop
-    Arduino -> Pi  one text line  `VIMPAC-HS fs=1000 max=8184 vref=5.000 os=8\\n`, then 6-byte packets
-                   0xA5, seq (u16 LE), counts (u16 LE), checksum = XOR of the four bytes between
-Time comes from the sequence number divided by `fs` (the Pi has no RTC and USB buffering has jitter); missing
-packets show up as gaps in `seq`, are filled by interpolation and counted in `dropPct`.
+Time comes from the kernel's monotonic timestamps of the pulses, never from the system clock (no RTC). Missed
+pulses show up as gaps in the pulse number, are filled by interpolation and counted in `dropPct`.
 
 Same pattern as app.live.measurer: a worker thread, a pure `compute_hs_frame`, the browser polls `frame()` and the
-session ends by itself when it stops polling. The port is stdlib termios (Linux), no new dependency.
+session ends by itself when it stops polling.
 """
 
 from __future__ import annotations
@@ -20,7 +17,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import threading
 import time
 from collections import deque
@@ -40,25 +36,23 @@ from app.analysis.preprocess import (
     to_velocity_mms,
     trim_edges,
 )
+from app.calibration.ads1115 import FULL_SCALE_V, NOMINAL_SPS, Ads1115
 
 log = logging.getLogger("vimpac.hs")
 
-BAUD = 500000  # exact on a 16 MHz AVR (UBRR=3, U2X)
-SYNC = 0xA5
-PACKET = 6
-HEADER_RE = re.compile(rb"VIMPAC-HS fs=(\d+) max=(\d+) vref=([0-9.]+)(?: os=(\d+))?")
-MAX_GAP = 200  # a bigger jump in seq (the Arduino restarted, or a long stall) restarts the buffer
+MAX_GAP = 200  # a bigger jump in seq (a long stall) restarts the buffer
 CONFIG_NAME = "hs_config.json"
 LEVEL_HISTORY = 20
 WAVE_RATE_HZ, WAVE_SECONDS = 100, 3
 SPEC_STEP_HZ, SPEC_MAX_HZ = 0.5, 200.0
 PEAK_TOLERANCE_HZ = 1.0
-NO_DATA_S = 3.0  # silent for this long while running: the cable or the Arduino is gone
-CONNECT_S = 8.0  # an Uno resets when the port opens and needs ~2 s before it listens
+NO_DATA_S = 3.0  # no ready pulse for this long: the wiring or the converter is gone
+CONNECT_S = 8.0
+RATE_SPAN_S = 1.0  # pulses timed for this long before the first use of the sample rate
 
 QUANTITIES = ("accel_g", "velocity_mms")
-# docs/hs-amplifier-build.md: R1 1 kOhm with C1 0.22 uF in front of A0, C2 1 uF with R3 100 kOhm coupling the sensor in
-DEFAULT_LOWPASS_HZ = round(1 / (2 * np.pi * 1000 * 0.22e-6), 1)
+# docs/hs-reference-setup.md: R1 1 kOhm with C1 0.47 uF in front of AIN0, C2 1 uF + R3 100 kOhm coupling
+DEFAULT_LOWPASS_HZ = round(1 / (2 * np.pi * 1000 * 0.47e-6), 1)
 DEFAULT_HIGHPASS_HZ = round(1 / (2 * np.pi * 100_000 * 1e-6), 2)
 
 
@@ -70,13 +64,14 @@ class HsError(Exception):
 
 # ---------------- configuration (volts -> physical value) ----------------
 def default_config() -> dict[str, Any]:
-    """Starting point only: 100 mV/g about a 3 V bias, as the Hansford 421-series sheets give for the AC output.
+    """Starting point only: 100 mV/g as the Hansford 421-series sheets give for the AC output. The volts are the
+    difference AIN0 - AIN1; the sensor's bias is removed by the coupling capacitor, so 0 V is 0 g.
 
     The page keeps warning (`configured` false) until a mapping is saved, so this is never taken as verified."""
     return {
         "quantity": "accel_g",
-        "a": {"volts": 3.0, "value": 0.0},
-        "b": {"volts": 3.1, "value": 1.0},
+        "a": {"volts": 0.0, "value": 0.0},
+        "b": {"volts": 0.1, "value": 1.0},
         "lowpass_hz": DEFAULT_LOWPASS_HZ,
         "highpass_hz": DEFAULT_HIGHPASS_HZ,
     }
@@ -146,45 +141,9 @@ def to_value(volts: np.ndarray, cfg: dict[str, Any]) -> np.ndarray:
     return a["value"] + (volts - a["volts"]) * slope
 
 
-# ---------------- packets ----------------
-class PacketStream:
-    """Byte stream -> (seq, counts) packets. Resynchronises on 0xA5 after garbage or a bad checksum."""
-
-    def __init__(self) -> None:
-        self._buf = bytearray()
-        self.header: tuple[int, int, float, int] | None = None  # fs, max counts, vref, conversions averaged per sample
-        self.bad = 0
-
-    def feed(self, data: bytes) -> list[tuple[int, int]]:
-        self._buf += data
-        if self.header is None:
-            m = HEADER_RE.search(self._buf)
-            nl = self._buf.find(b"\n", m.end()) if m else -1
-            if m is None or nl < 0:
-                del self._buf[:-128]  # keep the tail only: a header line is short
-                return []
-            self.header = (int(m.group(1)), int(m.group(2)), float(m.group(3)), int(m.group(4) or 1))
-            del self._buf[: nl + 1]
-        out: list[tuple[int, int]] = []
-        buf = self._buf
-        i = 0
-        while len(buf) - i >= PACKET:
-            if buf[i] != SYNC:
-                i += 1
-                continue
-            p = buf[i : i + PACKET]
-            if p[1] ^ p[2] ^ p[3] ^ p[4] != p[5]:
-                self.bad += 1
-                i += 1
-                continue
-            out.append((p[1] | p[2] << 8, p[3] | p[4] << 8))
-            i += PACKET
-        del buf[:i]
-        return out
-
-
+# ---------------- samples ----------------
 class SamplePlacer:
-    """Puts packets on a gap-free sample grid: missing sequence numbers are interpolated and counted."""
+    """Puts samples on a gap-free grid: missing pulse numbers are interpolated and counted."""
 
     def __init__(self, maxlen: int) -> None:
         self.counts: deque[float] = deque(maxlen=maxlen)
@@ -224,18 +183,12 @@ class SamplePlacer:
 
 
 # ---------------- known response of the reference chain ----------------
-def chain_response(
-    f: np.ndarray, fs: float, oversample: int, lowpass_hz: float | None, highpass_hz: float | None
-) -> np.ndarray:
-    """Magnitude of what sits between the sensor and the samples we receive, at frequencies f (Hz):
-    the Arduino's average of `oversample` conversions taken 1/(fs*oversample) apart, the first-order RC low-pass in
-    front of the pin and the first-order high-pass of the AC coupling. All three are known formulas, not fitted."""
-    mag = np.ones_like(f, dtype=float)
-    if oversample > 1:
-        x = np.pi * f / (fs * oversample)
-        s = np.abs(np.sin(x))
-        safe = s > 1e-12
-        mag *= np.where(safe, np.abs(np.sin(oversample * x)) / (oversample * np.where(safe, s, 1.0)), 1.0)
+def chain_response(f: np.ndarray, fs: float, lowpass_hz: float | None, highpass_hz: float | None) -> np.ndarray:
+    """Magnitude of what sits between the sensor and the samples we receive, at frequencies f (Hz): the ADS1115
+    averaging its input over one conversion period (1/fs), the first-order RC low-pass in front of the pin and the
+    first-order high-pass of the AC coupling. Known formulas, not fitted; the averaging model of the converter is
+    still to be checked with a signal generator (docs/hardware-checklist.md)."""
+    mag = np.abs(np.sinc(f / fs))  # np.sinc(x) = sin(pi x) / (pi x)
     if lowpass_hz:
         mag = mag / np.sqrt(1.0 + (f / lowpass_hz) ** 2)
     if highpass_hz:
@@ -244,21 +197,17 @@ def chain_response(
     return mag
 
 
-def equalize(
-    x: np.ndarray, fs: float, oversample: int, lowpass_hz: float | None, highpass_hz: float | None
-) -> np.ndarray:
+def equalize(x: np.ndarray, fs: float, lowpass_hz: float | None, highpass_hz: float | None) -> np.ndarray:
     """Divide the known chain response out of x (n, 1) inside the velocity band, so amplitudes read true there.
 
     Magnitude only (zero phase): RMS, displacement and spectrum come out right, the waveform keeps the small phase
     shift of the analog parts. Outside the band nothing is changed (no boost of noise)."""
-    if oversample <= 1 and not lowpass_hz and not highpass_hz:
-        return x
     n = len(x)
     spec = np.fft.rfft(x, axis=0)
     f = np.fft.rfftfreq(n, 1.0 / fs)
     band = (f >= DEFAULT_PARAMS.band_low_hz) & (f <= min(DEFAULT_PARAMS.band_high_hz, 0.9 * fs / 2))
     gain = np.ones_like(f)
-    gain[band] = 1.0 / chain_response(f[band], fs, oversample, lowpass_hz, highpass_hz)
+    gain[band] = 1.0 / chain_response(f[band], fs, lowpass_hz, highpass_hz)
     return np.fft.irfft(spec * gain[:, None], n=n, axis=0)
 
 
@@ -271,17 +220,15 @@ def _peak_amp(freqs: np.ndarray, amp: np.ndarray, hz: float) -> float:
 def compute_hs_frame(
     counts: np.ndarray,
     fs: float,
-    max_counts: int,
-    vref: float,
     cfg: dict[str, Any],
     setup: dict[str, Any],
     levels: deque[float],
     elapsed_s: float,
     drop_pct: float,
     now: datetime | None = None,
-    oversample: int = 1,
 ) -> dict[str, Any] | None:
-    """The last seconds of ADC counts (one channel, uniform at fs) -> HsFrame dict (camelCase, contracts/openapi.yaml).
+    """The last seconds of signed ADS1115 counts (uniform at fs, the measured rate) -> HsFrame dict (camelCase,
+    contracts/openapi.yaml).
 
     Same velocity chain as the MPU-6050 view (band 10-250 Hz, edges trimmed) so the numbers compare directly.
     Returns None while there is too little signal.
@@ -289,16 +236,15 @@ def compute_hs_frame(
     n3 = int(WAVE_SECONDS * fs)
     if len(counts) < n3 + 2 * int(0.5 * fs) + 1:
         return None
-    # A sample is the sum of `oversample` conversions, each 0..1023 (max_counts = oversample * 1023)
-    volts = counts * vref / (oversample * (max_counts // oversample + 1))
+    volts = counts * FULL_SCALE_V / 32768
     value = to_value(volts, cfg)[:, None]
     lp, hp = cfg.get("lowpass_hz"), cfg.get("highpass_hz")
     if cfg["quantity"] == "accel_g":
-        acc = equalize((value - value.mean()) * GRAVITY_MS2, fs, oversample, lp, hp)  # m/s^2, DC bias removed
+        acc = equalize((value - value.mean()) * GRAVITY_MS2, fs, lp, hp)  # m/s^2, DC bias removed
         vel_full = to_velocity_mms(acc, fs)
         disp_full = to_displacement_um(acc, fs)
     else:  # velocity output in mm/s
-        value = equalize(value, fs, oversample, lp, hp)
+        value = equalize(value, fs, lp, hp)
         vel_full = integrate_band(value, fs, 0)  # band-pass only
         acc = integrate_band(value / 1000.0, fs, -1)  # derivative of m/s -> m/s^2
         disp_full = integrate_band(value / 1000.0, fs, 1) * 1e6
@@ -341,10 +287,10 @@ def compute_hs_frame(
         "max20": max(lv),
         "peakAccel": float(np.abs(acc[-n3:]).max()),
         "dropPct": round(drop_pct, 2),
-        "clipping": bool(window.min() <= 0 or window.max() >= max_counts),
+        "clipping": bool(window.min() <= -32768 or window.max() >= 32767),
         "sampleRateHz": float(fs),
-        "adcBits": int(max_counts).bit_length(),
-        "correction": {"oversample": int(oversample), "lowpassHz": lp, "highpassHz": hp},
+        "adcBits": 16,
+        "correction": {"lowpassHz": lp, "highpassHz": hp},
         "waveform": {"t": t, "v": wave.tolist()},
         "spectrum": {"hz": grid_hz.tolist(), "v": spec.tolist()},
         "peaks": peaks,
@@ -352,59 +298,37 @@ def compute_hs_frame(
     }
 
 
-# ---------------- serial port ----------------
-class Port(Protocol):
-    def read(self, timeout: float) -> bytes: ...
-    def write(self, data: bytes) -> None: ...
+# ---------------- converter ----------------
+class Adc(Protocol):
+    def read(self, timeout: float) -> list[tuple[int, int, int]]: ...  # (pulse number, counts, timestamp_ns)
     def close(self) -> None: ...
 
 
-class SerialPort:
-    """Raw 8N1 port through termios (Linux). Opening it resets an Arduino Uno."""
+def open_ads1115(bus: int, rdy_gpio: int, gpiochip: str) -> Adc:
+    try:
+        return Ads1115(bus, rdy_gpio, gpiochip)
+    except (ImportError, OSError, ValueError) as exc:
+        raise HsError("hs_unavailable") from exc
 
-    def __init__(self, path: str, baud: int = BAUD) -> None:
-        try:
-            import termios
-            import tty
 
-            self._fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
-            try:
-                tty.setraw(self._fd)
-                attrs = termios.tcgetattr(self._fd)
-                speed = getattr(termios, f"B{baud}")
-                attrs[4] = attrs[5] = speed
-                attrs[2] |= termios.CLOCAL | termios.CREAD
-                termios.tcsetattr(self._fd, termios.TCSANOW, attrs)
-                termios.tcflush(self._fd, termios.TCIOFLUSH)
-            except BaseException:
-                os.close(self._fd)
-                raise
-        except (ImportError, AttributeError, OSError, ValueError) as exc:
-            raise HsError("hs_unavailable") from exc
+class SampleClock:
+    """The converter's real rate: pulses counted against their monotonic timestamps since the first one."""
 
-    def read(self, timeout: float) -> bytes:
-        import select
+    def __init__(self) -> None:
+        self._first: tuple[int, int] | None = None
+        self._last: tuple[int, int] | None = None
 
-        try:
-            if not select.select([self._fd], [], [], timeout)[0]:
-                return b""
-            return os.read(self._fd, 4096)
-        except BlockingIOError:
-            return b""
-        except OSError as exc:
-            raise HsError("hs_unavailable") from exc  # unplugged
+    def add(self, seq: int, t_ns: int) -> None:
+        if self._first is None:
+            self._first = (seq, t_ns)
+        self._last = (seq, t_ns)
 
-    def write(self, data: bytes) -> None:
-        try:
-            os.write(self._fd, data)
-        except OSError as exc:
-            raise HsError("hs_unavailable") from exc
+    def span_s(self) -> float:
+        return (self._last[1] - self._first[1]) / 1e9 if self._first and self._last else 0.0
 
-    def close(self) -> None:
-        try:
-            os.close(self._fd)
-        except OSError:
-            pass
+    def rate(self) -> float:
+        span = self.span_s()
+        return (self._last[0] - self._first[0]) / span if span > 0 and self._first and self._last else 0.0
 
 
 # ---------------- session ----------------
@@ -412,13 +336,13 @@ class HsMeasurer:
     def __init__(
         self,
         config: HsConfigStore,
-        port_factory: Callable[[], Port],
+        adc_factory: Callable[[], Adc],
         window_s: float = 6.0,
         idle_timeout_s: float = 30.0,
         perf: Callable[[], float] = time.perf_counter,
     ) -> None:
         self.config = config
-        self._port_factory = port_factory
+        self._adc_factory = adc_factory
         self._window_s, self._idle = window_s, idle_timeout_s
         self._perf = perf
         self._lock = threading.Lock()
@@ -464,73 +388,56 @@ class HsMeasurer:
             if not stop.is_set():  # a stopped session must not overwrite the state of its successor
                 self._state.update(kw)
 
-    def _handshake(self, port: Port, stop: threading.Event) -> tuple[PacketStream, list[tuple[int, int]]]:
-        """Ask the Arduino to start until its header line arrives; also returns packets read along with it."""
-        stream = PacketStream()
-        deadline = self._perf() + CONNECT_S
-        pending: list[tuple[int, int]] = []
-        while stream.header is None and not stop.is_set():
-            if self._perf() > deadline:
-                raise HsError("hs_unavailable")
-            port.write(b"S")  # repeated: an Uno that was still booting missed the first one
-            pending += stream.feed(port.read(0.5))
-        return stream, pending
-
     def _run(self, stop: threading.Event) -> None:
-        port = None
+        adc = None
         try:
             cfg = validate_config(self.config.load())
-            port = self._port_factory()
-            stream, packets = self._handshake(port, stop)
-            if stream.header is None:
-                return
-            fs, max_counts, vref, oversample = stream.header
-            if fs <= 0 or max_counts <= 0 or vref <= 0:
-                raise HsError("hs_unavailable")
-            placer = SamplePlacer(int(self._window_s * fs * 1.1))
+            adc = self._adc_factory()
+            clock = SampleClock()
+            placer = SamplePlacer(int(self._window_s * NOMINAL_SPS * 1.2))  # the chip may run 10 % fast
             levels: deque[float] = deque(maxlen=LEVEL_HISTORY)
-            since_frame, last_data = 0, self._perf()
-            self._set(stop, state="running")
+            since_frame, started = 0, self._perf()
+            last_data = started
             while not stop.is_set():
-                for seq, value in packets:
-                    since_frame += placer.add(seq, value)
-                if packets:
-                    last_data = self._perf()
-                elif self._perf() - last_data > NO_DATA_S:
-                    raise HsError("hs_unavailable")
+                samples = adc.read(0.2)
+                for seq, value, t_ns in samples:
+                    clock.add(seq, t_ns)
+                    since_frame += placer.add(seq & 0xFFFF, value)
+                now = self._perf()
+                if samples:
+                    last_data = now
+                elif now - last_data > NO_DATA_S:
+                    raise HsError("hs_unavailable")  # no ALERT/RDY pulses: wiring or chip
+                if clock.span_s() < RATE_SPAN_S:
+                    if now - started > CONNECT_S:
+                        raise HsError("hs_unavailable")
+                    continue
+                self._set(stop, state="running")
+                fs = clock.rate()
                 if since_frame >= fs:
                     since_frame -= int(fs)
                     with self._lock:
                         setup = dict(self._setup)
                     frame = compute_hs_frame(
-                        np.array(placer.counts),
-                        fs,
-                        max_counts,
-                        vref,
-                        cfg,
-                        setup,
-                        levels,
-                        placer.total / fs,
-                        placer.drain_loss(),
-                        oversample=oversample,
+                        np.array(placer.counts), fs, cfg, setup, levels, placer.total / fs, placer.drain_loss()
                     )
                     if frame is not None:
                         self._set(stop, frame=frame)
                     with self._lock:
                         stale = self._perf() - self._last_poll > self._idle
                     if stale:
-                        break  # browser gone: release the port
-                packets = stream.feed(port.read(0.2))
+                        break  # browser gone: release the converter
             self._set(stop, state="idle", frame=None)
         except HsError as exc:
             self._set(stop, state="error", message=exc.code, frame=None)
+        except OSError:  # I2C or GPIO failed while reading
+            self._set(stop, state="error", message="hs_unavailable", frame=None)
         except Exception as exc:  # noqa: BLE001 - never leak details; the type goes to the log
             log.error("reference sensor failed: %s", type(exc).__name__)
             self._set(stop, state="error", message="internal", frame=None)
         finally:
-            if port is not None:
+            if adc is not None:
                 try:
-                    port.write(b"X")
-                except HsError:
+                    adc.close()
+                except OSError:
                     pass
-                port.close()

@@ -64,7 +64,7 @@ export interface MeasureApi {
   startCollect(cfg: CollectConfig, cb: CollectCallbacks): CollectHandle;
   /** URL of the zip with every recording, or null when the mode cannot download. */
   collectArchiveUrl: string | null;
-  /** Reference sensor (HS-421T through an Arduino), super_admin only. */
+  /** Reference sensor (HS-421T through an ADS1115), super_admin only. */
   hsConfig(): Promise<HsConfig>;
   saveHsConfig(cfg: HsConfig): Promise<HsConfig>;
   /** Start reading it; `onState` gets every poll (about once a second) until cancel() or an error. */
@@ -124,7 +124,7 @@ const LIVE_ERRORS: Record<string, string> = {
 };
 
 const HS_ERRORS: Record<string, string> = {
-  hs_unavailable: 'Cannot read the reference sensor. Check the USB cable to the Arduino and that it runs the VIMPAC reference firmware.',
+  hs_unavailable: 'Cannot read the reference sensor. Check the ADS1115 wiring, including its ALERT/RDY pin, and that the second I2C bus is enabled.',
   hs_bad_config: 'The sensor mapping is not valid. Check the two points.',
   internal: 'Could not read the reference sensor. Please try again.',
   forbidden: 'Calibration is for super admins only.',

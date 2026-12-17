@@ -11,7 +11,7 @@ from fastapi import FastAPI, Request, Response
 
 from app.api.deps import STATE_CHANGING, AppContext, client_ip, origin_allowed
 from app.api.routes import auth, calibration, collect, device, machines, measure
-from app.calibration.hs import HsConfigStore, HsMeasurer, SerialPort
+from app.calibration.hs import HsConfigStore, HsMeasurer, open_ads1115
 from app.collect.manager import CollectManager
 from app.core.clientip import parse_trusted_proxies
 from app.core.config import Settings
@@ -66,7 +66,10 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             noise_profile_dir=settings.collect_dir,
         )
     if services.hs is None:
-        services.hs = HsMeasurer(HsConfigStore(settings.collect_dir), lambda: SerialPort(settings.hs_port))
+        services.hs = HsMeasurer(
+            HsConfigStore(settings.collect_dir),
+            lambda: open_ads1115(settings.hs_i2c_bus, settings.hs_rdy_gpio, settings.hs_gpiochip),
+        )
     # One sensor, two users: a recording ends a running live session; live cannot start during a recording.
     services.live_measure.collect_busy = services.collect.busy
     services.collect.before_start = services.live_measure.stop

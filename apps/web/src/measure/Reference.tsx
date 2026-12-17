@@ -79,7 +79,7 @@ function MappingForm() {
   return (
     <form className="vz-form" aria-label="Sensor mapping" onSubmit={(e) => void submit(e)}>
       <p>
-        Tell the system how volts at the Arduino pin become a value: give two points the sensor is known to produce (from its datasheet). Example for 100 mV/g about 3 V: 3.0 V = 0 g and 3.1 V = 1 g. See
+        Tell the system how the voltage at the ADS1115 becomes a value: give two points the sensor is known to produce (from its datasheet). Example for 100 mV/g with the coupling capacitor: 0 V = 0 g and 0.1 V = 1 g. See
         docs/hs-reference-setup.md.
       </p>
       <div className="vz-fieldset vz-fieldset--row">
@@ -93,7 +93,7 @@ function MappingForm() {
       </div>
       <div className="vz-fieldset vz-fieldset--row">
         <label>
-          Point A · volts at the ADC pin (V)
+          Point A · volts at the ADC input (V)
           <input inputMode="decimal" value={form.av} onChange={(e) => set({ av: e.target.value })} />
         </label>
         <label>
@@ -101,7 +101,7 @@ function MappingForm() {
           <input inputMode="decimal" value={form.aval} onChange={(e) => set({ aval: e.target.value })} />
         </label>
         <label>
-          Point B · volts at the ADC pin (V)
+          Point B · volts at the ADC input (V)
           <input inputMode="decimal" value={form.bv} onChange={(e) => set({ bv: e.target.value })} />
         </label>
         <label>
@@ -113,7 +113,7 @@ function MappingForm() {
         <label>
           Low-pass in front of the pin · cutoff (Hz)
           <input inputMode="decimal" value={form.lp} onChange={(e) => set({ lp: e.target.value })} placeholder="none" />
-          <small>1 / (2π · R · C). 1 kΩ with 0.22 µF is 723 Hz. Leave empty if there is none.</small>
+          <small>1 / (2π · R · C). 1 kΩ with 0.47 µF is 339 Hz. Leave empty if there is none.</small>
         </label>
         <label>
           AC-coupling high-pass · cutoff (Hz)
@@ -122,7 +122,7 @@ function MappingForm() {
         </label>
       </div>
       <p className="vz-hint">
-        These filters and the Arduino&apos;s averaging lower the reading as the frequency rises (about −2.5% at 100 Hz and −15% at 250 Hz with the values above). The device divides that known effect out between 10 and 250 Hz, so
+        These filters and the ADS1115&apos;s averaging lower the reading as the frequency rises (about −6% at 100 Hz and −30% at 250 Hz with the values above). The device divides that known effect out between 10 and 250 Hz, so
         the cutoffs must match the parts you fitted: measure R and C with a meter.
       </p>
       <div className="vz-row">
@@ -302,7 +302,7 @@ export function Reference() {
       <div className="vz-card__head">
         <div>
           <h2 id="vz-ref-h">Reference sensor (Hansford HS-421T)</h2>
-          <p>Live signal from the industrial sensor, read through an Arduino on USB. Use it to check whether the GY-521 reads the same vibration.</p>
+          <p>Live signal from the industrial sensor, read through an ADS1115 ADC. Use it to check whether the GY-521 reads the same vibration.</p>
         </div>
         <div className="vz-row">
           {frame && running && (
@@ -317,7 +317,7 @@ export function Reference() {
       </div>
       {measure.mode === 'mock' && (
         <p className="vz-note vz-note--info" role="note">
-          Demo mode: the reference signal is simulated. Nothing is read from an Arduino.
+          Demo mode: the reference signal is simulated. Nothing is read from the ADS1115.
         </p>
       )}
       <details open>
@@ -333,7 +333,7 @@ export function Reference() {
           No sensor mapping has been saved. The values below use a placeholder and are not real. Save the mapping first.
         </p>
       )}
-      {running && !frame && !error && <p role="status">Connecting to the Arduino and collecting the first seconds… (about 5 s)</p>}
+      {running && !frame && !error && <p role="status">Starting the ADS1115 and collecting the first seconds… (about 5 s)</p>}
 
       {frame && (
         <>
@@ -341,17 +341,17 @@ export function Reference() {
             <Stat title="Velocity RMS" value={num(frame.rms)} unit="mm/s" note={`last 20 s: ${num(frame.min20)}–${num(frame.max20)}`} />
             <Stat title="Displacement p-p" value={num(frame.displacement, 1)} unit="µm" />
             <Stat title="Peak acceleration" value={num(frame.peakAccel)} unit="m/s²" />
-            <Stat title="Samples lost" value={num(frame.dropPct, 1)} unit="%" note={`${frame.sampleRateHz.toFixed(0)} Hz · ${frame.adcBits}-bit sums`} />
+            <Stat title="Samples lost" value={num(frame.dropPct, 1)} unit="%" note={`${frame.sampleRateHz.toFixed(0)} Hz · ${frame.adcBits}-bit`} />
           </div>
           <p className="vz-hint">
-            Corrected for {frame.correction.oversample > 1 ? `${frame.correction.oversample}× averaging in the Arduino` : 'no averaging'}
+            Corrected for the ADS1115&apos;s averaging
             {frame.correction.lowpassHz !== null ? `, low-pass ${num(frame.correction.lowpassHz, 0)} Hz` : ''}
             {frame.correction.highpassHz !== null ? `, high-pass ${num(frame.correction.highpassHz, 1)} Hz` : ''} (10–250 Hz). Above 250 Hz nothing is corrected.
           </p>
           {(frame.clipping || frame.dropPct > 1) && (
             <p className="vz-note vz-note--bad" role="alert">
-              {frame.clipping ? 'The signal reaches the ends of the Arduino input range, so the values are cut off. Lower the gain or check the bias. ' : ''}
-              {frame.dropPct > 1 ? 'More than 1% of the samples were lost on the USB link. Check the cable.' : ''}
+              {frame.clipping ? 'The signal reaches the ends of the ADS1115 input range, so the values are cut off. Lower the gain or check the bias. ' : ''}
+              {frame.dropPct > 1 ? 'More than 1% of the samples were lost between the ADS1115 and the Pi. Check the wiring and the I2C bus speed.' : ''}
             </p>
           )}
           <div className="vz-split">
