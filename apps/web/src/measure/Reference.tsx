@@ -34,14 +34,14 @@ const signed = (p: number | null) => (p === null ? '—' : `${p > 0 ? '+' : ''}$
 function MappingForm() {
   const measure = useMeasure();
   const cfg = useApi(() => measure.hsConfig(), [measure]);
-  const [form, setForm] = useState<{ quantity: HsQuantity; av: string; aval: string; bv: string; bval: string } | null>(null);
+  const [form, setForm] = useState<{ quantity: HsQuantity; av: string; aval: string; bv: string; bval: string; lp: string; hp: string } | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     if (cfg.data && !form) {
       const c = cfg.data;
-      setForm({ quantity: c.quantity, av: String(c.a.volts), aval: String(c.a.value), bv: String(c.b.volts), bval: String(c.b.value) });
+      setForm({ quantity: c.quantity, av: String(c.a.volts), aval: String(c.a.value), bv: String(c.b.volts), bval: String(c.b.value), lp: c.lowpass_hz === null ? '' : String(c.lowpass_hz), hp: c.highpass_hz === null ? '' : String(c.highpass_hz) });
     }
   }, [cfg.data, form]);
 
@@ -51,9 +51,18 @@ function MappingForm() {
     setForm({ ...form, ...patch });
     setSaved(false);
   };
-  const parsed: HsConfig = { quantity: form.quantity, a: { volts: Number(form.av), value: Number(form.aval) }, b: { volts: Number(form.bv), value: Number(form.bval) } };
+  // an empty cutoff means there is no such filter
+  const cutoff = (v: string) => (v.trim() === '' ? null : Number(v));
+  const parsed: HsConfig = {
+    quantity: form.quantity,
+    a: { volts: Number(form.av), value: Number(form.aval) },
+    b: { volts: Number(form.bv), value: Number(form.bval) },
+    lowpass_hz: cutoff(form.lp),
+    highpass_hz: cutoff(form.hp),
+  };
+  const cutoffOk = [parsed.lowpass_hz, parsed.highpass_hz].every((c) => c === null || (Number.isFinite(c) && c > 0 && c <= 100000));
   const nums = [parsed.a.volts, parsed.a.value, parsed.b.volts, parsed.b.value];
-  const valid = form.av !== '' && form.aval !== '' && form.bv !== '' && form.bval !== '' && nums.every(Number.isFinite) && parsed.a.volts !== parsed.b.volts && parsed.a.value !== parsed.b.value && parsed.a.volts >= 0 && parsed.b.volts >= 0;
+  const valid = form.av !== '' && form.aval !== '' && form.bv !== '' && form.bval !== '' && nums.every(Number.isFinite) && parsed.a.volts !== parsed.b.volts && parsed.a.value !== parsed.b.value && parsed.a.volts >= 0 && parsed.b.volts >= 0 && cutoffOk;
   const unit = UNIT[form.quantity];
 
   const submit = async (e: FormEvent) => {
@@ -100,6 +109,22 @@ function MappingForm() {
           <input inputMode="decimal" value={form.bval} onChange={(e) => set({ bval: e.target.value })} />
         </label>
       </div>
+      <div className="vz-fieldset vz-fieldset--row">
+        <label>
+          Low-pass in front of the pin · cutoff (Hz)
+          <input inputMode="decimal" value={form.lp} onChange={(e) => set({ lp: e.target.value })} placeholder="none" />
+          <small>1 / (2π · R · C). 1 kΩ with 0.22 µF is 723 Hz. Leave empty if there is none.</small>
+        </label>
+        <label>
+          AC-coupling high-pass · cutoff (Hz)
+          <input inputMode="decimal" value={form.hp} onChange={(e) => set({ hp: e.target.value })} placeholder="none" />
+          <small>1 µF with 100 kΩ is 1.6 Hz. Leave empty when the sensor is wired straight to the pin.</small>
+        </label>
+      </div>
+      <p className="vz-hint">
+        These filters and the Arduino&apos;s averaging lower the reading as the frequency rises (about −2.5% at 100 Hz and −15% at 250 Hz with the values above). The device divides that known effect out between 10 and 250 Hz, so
+        the cutoffs must match the parts you fitted: measure R and C with a meter.
+      </p>
       <div className="vz-row">
         <button type="submit" className="vz-btn" disabled={!valid}>
           Save mapping
@@ -109,7 +134,7 @@ function MappingForm() {
             Saved. It applies the next time you start reading.
           </span>
         )}
-        {!valid && <span className="vz-hint">Both points need numbers, and they must differ in volts and in value.</span>}
+        {!valid && <span className="vz-hint">Both points need numbers that differ in volts and in value; a cutoff must be above 0 or empty.</span>}
       </div>
       {error && <ErrorNote error={error} />}
     </form>
@@ -318,6 +343,11 @@ export function Reference() {
             <Stat title="Peak acceleration" value={num(frame.peakAccel)} unit="m/s²" />
             <Stat title="Samples lost" value={num(frame.dropPct, 1)} unit="%" note={`${frame.sampleRateHz.toFixed(0)} Hz · ${frame.adcBits}-bit sums`} />
           </div>
+          <p className="vz-hint">
+            Corrected for {frame.correction.oversample > 1 ? `${frame.correction.oversample}× averaging in the Arduino` : 'no averaging'}
+            {frame.correction.lowpassHz !== null ? `, low-pass ${num(frame.correction.lowpassHz, 0)} Hz` : ''}
+            {frame.correction.highpassHz !== null ? `, high-pass ${num(frame.correction.highpassHz, 1)} Hz` : ''} (10–250 Hz). Above 250 Hz nothing is corrected.
+          </p>
           {(frame.clipping || frame.dropPct > 1) && (
             <p className="vz-note vz-note--bad" role="alert">
               {frame.clipping ? 'The signal reaches the ends of the Arduino input range, so the values are cut off. Lower the gain or check the bias. ' : ''}

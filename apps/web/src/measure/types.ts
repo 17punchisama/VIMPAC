@@ -236,6 +236,10 @@ export interface HsConfig {
   quantity: HsQuantity;
   a: HsPoint;
   b: HsPoint;
+  /** -3 dB cutoff of the low-pass in front of the Arduino pin, Hz; null = none (field names as the API sends them) */
+  lowpass_hz: number | null;
+  /** -3 dB cutoff of the AC-coupling high-pass, Hz; null = DC-coupled */
+  highpass_hz: number | null;
 }
 
 /** One second of the reference sensor (one channel). Velocity in mm/s, displacement peak-to-peak in µm. */
@@ -254,6 +258,8 @@ export interface HsFrame {
   clipping: boolean;
   sampleRateHz: number;
   adcBits: number;
+  /** what was divided out of this frame: averaging in the Arduino and the filters in front of its pin */
+  correction: { oversample: number; lowpassHz: number | null; highpassHz: number | null };
   waveform: { t: number[]; v: number[] };
   spectrum: { hz: number[]; v: number[] };
   peaks: { label: string; hz: number; v: number }[];

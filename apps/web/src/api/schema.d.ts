@@ -2871,6 +2871,15 @@ export interface components {
             quantity: "accel_g" | "velocity_mms";
             a: components["schemas"]["HsPoint"];
             b: components["schemas"]["HsPoint"];
+            /**
+             * @description -3 dB cutoff of the analog low-pass in front of the Arduino pin (RC: 1 / (2 pi R C)), or null for none.
+             *     Together with the Arduino's 8-sample averaging it lowers the reading as frequency rises; the device
+             *     divides that known response out inside 10-250 Hz (zero-phase, magnitude only) so velocity, displacement
+             *     and spectrum are not read low. Absent = null = no correction for this filter.
+             */
+            lowpass_hz?: number | null;
+            /** @description -3 dB cutoff of the AC-coupling high-pass in front of the Arduino pin, or null for none (DC-coupled). Corrected the same way. */
+            highpass_hz?: number | null;
         };
         HsState: {
             /** @enum {string} */
@@ -2905,6 +2914,13 @@ export interface components {
             clipping: boolean;
             /** @description Output rate the Arduino reported (its own clock */
             sampleRateHz: number;
+            /** @description What was divided out of this frame so the user can see it (the averaging is reported by the Arduino header, the filters come from HsConfig). */
+            correction: {
+                /** @description ADC conversions the Arduino averages into one sample (1 = none) */
+                oversample: number;
+                lowpassHz: number | null;
+                highpassHz: number | null;
+            };
             /** @description Bits needed for the full-scale count of one sample (the Arduino sums 8 conversions */
             adcBits: number;
             waveform: {

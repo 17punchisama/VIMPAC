@@ -7,7 +7,7 @@ afterEach(() => {
 });
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-const CFG = { quantity: 'accel_g', a: { volts: 2.5, value: 0 }, b: { volts: 2.6, value: 1 } } as const;
+const CFG = { quantity: 'accel_g', a: { volts: 2.5, value: 0 }, b: { volts: 2.6, value: 1 }, lowpass_hz: 723.4, highpass_hz: null } as const;
 
 describe('real reference-sensor client', () => {
   it('reads and saves the mapping', async () => {
