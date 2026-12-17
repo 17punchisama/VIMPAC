@@ -88,4 +88,23 @@ describe('calibration page', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Save mapping' }));
     expect(await within(form).findByText(/Saved\./)).toBeInTheDocument();
   });
+
+  it('shows the filter cutoffs, accepts them empty, and rejects a zero cutoff', async () => {
+    await open();
+    const form = await screen.findByRole('form', { name: 'Sensor mapping' });
+    const lp = within(form).getByLabelText(/Low-pass in front of the pin/);
+    expect(lp).toHaveValue('723.4');
+    await userEvent.clear(lp);
+    expect(within(form).getByRole('button', { name: 'Save mapping' })).toBeEnabled();
+    await userEvent.type(lp, '0');
+    expect(within(form).getByRole('button', { name: 'Save mapping' })).toBeDisabled();
+  });
+
+  it('tells what was corrected in the live reading', async () => {
+    await open();
+    const card = await screen.findByRole('region', { name: /Reference sensor/ });
+    await userEvent.click(within(card).getByRole('button', { name: 'Start reading' }));
+    expect(await within(card).findByText(/Corrected for 8× averaging in the Arduino, low-pass 723 Hz, high-pass 1\.6 Hz/)).toBeInTheDocument();
+    await userEvent.click(within(card).getByRole('button', { name: 'Stop' }));
+  });
 });

@@ -20,6 +20,8 @@ class HsConfigIn(_Strict):
     quantity: Literal["accel_g", "velocity_mms"]
     a: HsPointIn
     b: HsPointIn
+    lowpass_hz: Annotated[float | None, Field(gt=0, le=100000)] = None
+    highpass_hz: Annotated[float | None, Field(gt=0, le=100000)] = None
 
     @model_validator(mode="after")
     def _distinct(self) -> HsConfigIn:

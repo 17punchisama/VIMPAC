@@ -6,7 +6,7 @@ live view shows (velocity RMS, displacement, spectrum), so the two sensors can b
 
 Wire format (see tools/arduino/hs_reference/hs_reference.ino):
     Pi -> Arduino  'S' start, 'X' stop
-    Arduino -> Pi  one text line  `VIMPAC-HS fs=1000 max=8184 vref=5.000\\n`, then 6-byte packets
+    Arduino -> Pi  one text line  `VIMPAC-HS fs=1000 max=8184 vref=5.000 os=8\\n`, then 6-byte packets
                    0xA5, seq (u16 LE), counts (u16 LE), checksum = XOR of the four bytes between
 Time comes from the sequence number divided by `fs` (the Pi has no RTC and USB buffering has jitter); missing
 packets show up as gaps in `seq`, are filled by interpolation and counted in `dropPct`.
@@ -32,6 +32,7 @@ from typing import Any, Protocol
 import numpy as np
 
 from app.analysis.preprocess import (
+    DEFAULT_PARAMS,
     GRAVITY_MS2,
     integrate_band,
     resample_fft,
@@ -45,7 +46,7 @@ log = logging.getLogger("vimpac.hs")
 BAUD = 500000  # exact on a 16 MHz AVR (UBRR=3, U2X)
 SYNC = 0xA5
 PACKET = 6
-HEADER_RE = re.compile(rb"VIMPAC-HS fs=(\d+) max=(\d+) vref=([0-9.]+)")
+HEADER_RE = re.compile(rb"VIMPAC-HS fs=(\d+) max=(\d+) vref=([0-9.]+)(?: os=(\d+))?")
 MAX_GAP = 200  # a bigger jump in seq (the Arduino restarted, or a long stall) restarts the buffer
 CONFIG_NAME = "hs_config.json"
 LEVEL_HISTORY = 20
@@ -56,6 +57,9 @@ NO_DATA_S = 3.0  # silent for this long while running: the cable or the Arduino 
 CONNECT_S = 8.0  # an Uno resets when the port opens and needs ~2 s before it listens
 
 QUANTITIES = ("accel_g", "velocity_mms")
+# docs/hs-amplifier-build.md: R1 1 kOhm with C1 0.22 uF in front of A0, C2 1 uF with R3 100 kOhm coupling the sensor in
+DEFAULT_LOWPASS_HZ = round(1 / (2 * np.pi * 1000 * 0.22e-6), 1)
+DEFAULT_HIGHPASS_HZ = round(1 / (2 * np.pi * 100_000 * 1e-6), 2)
 
 
 class HsError(Exception):
@@ -69,7 +73,26 @@ def default_config() -> dict[str, Any]:
     """Starting point only: 100 mV/g about a 3 V bias, as the Hansford 421-series sheets give for the AC output.
 
     The page keeps warning (`configured` false) until a mapping is saved, so this is never taken as verified."""
-    return {"quantity": "accel_g", "a": {"volts": 3.0, "value": 0.0}, "b": {"volts": 3.1, "value": 1.0}}
+    return {
+        "quantity": "accel_g",
+        "a": {"volts": 3.0, "value": 0.0},
+        "b": {"volts": 3.1, "value": 1.0},
+        "lowpass_hz": DEFAULT_LOWPASS_HZ,
+        "highpass_hz": DEFAULT_HIGHPASS_HZ,
+    }
+
+
+def _cutoff(raw: Any) -> float | None:
+    """Optional filter cutoff in Hz: None / missing = no such filter."""
+    if raw is None:
+        return None
+    try:
+        hz = float(raw)
+    except (TypeError, ValueError):
+        raise HsError("hs_bad_config") from None
+    if not np.isfinite(hz) or not 0 < hz <= 100_000:
+        raise HsError("hs_bad_config")
+    return hz
 
 
 def validate_config(cfg: dict[str, Any]) -> dict[str, Any]:
@@ -78,10 +101,12 @@ def validate_config(cfg: dict[str, Any]) -> dict[str, Any]:
             "quantity": cfg["quantity"],
             "a": {"volts": float(cfg["a"]["volts"]), "value": float(cfg["a"]["value"])},
             "b": {"volts": float(cfg["b"]["volts"]), "value": float(cfg["b"]["value"])},
+            "lowpass_hz": _cutoff(cfg.get("lowpass_hz")),
+            "highpass_hz": _cutoff(cfg.get("highpass_hz")),
         }
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError, AttributeError):
         raise HsError("hs_bad_config") from None
-    finite = all(np.isfinite([out[k][f] for k in "ab" for f in ("volts", "value")]))
+    finite = all(np.isfinite([out[k][f] for k in ("a", "b") for f in ("volts", "value")]))
     if out["quantity"] not in QUANTITIES or not finite:
         raise HsError("hs_bad_config")
     if out["a"]["volts"] == out["b"]["volts"] or out["a"]["value"] == out["b"]["value"]:
@@ -127,7 +152,7 @@ class PacketStream:
 
     def __init__(self) -> None:
         self._buf = bytearray()
-        self.header: tuple[int, int, float] | None = None  # fs, max counts, vref
+        self.header: tuple[int, int, float, int] | None = None  # fs, max counts, vref, conversions averaged per sample
         self.bad = 0
 
     def feed(self, data: bytes) -> list[tuple[int, int]]:
@@ -138,7 +163,7 @@ class PacketStream:
             if m is None or nl < 0:
                 del self._buf[:-128]  # keep the tail only: a header line is short
                 return []
-            self.header = (int(m.group(1)), int(m.group(2)), float(m.group(3)))
+            self.header = (int(m.group(1)), int(m.group(2)), float(m.group(3)), int(m.group(4) or 1))
             del self._buf[: nl + 1]
         out: list[tuple[int, int]] = []
         buf = self._buf
@@ -198,6 +223,45 @@ class SamplePlacer:
         return pct
 
 
+# ---------------- known response of the reference chain ----------------
+def chain_response(
+    f: np.ndarray, fs: float, oversample: int, lowpass_hz: float | None, highpass_hz: float | None
+) -> np.ndarray:
+    """Magnitude of what sits between the sensor and the samples we receive, at frequencies f (Hz):
+    the Arduino's average of `oversample` conversions taken 1/(fs*oversample) apart, the first-order RC low-pass in
+    front of the pin and the first-order high-pass of the AC coupling. All three are known formulas, not fitted."""
+    mag = np.ones_like(f, dtype=float)
+    if oversample > 1:
+        x = np.pi * f / (fs * oversample)
+        s = np.abs(np.sin(x))
+        safe = s > 1e-12
+        mag *= np.where(safe, np.abs(np.sin(oversample * x)) / (oversample * np.where(safe, s, 1.0)), 1.0)
+    if lowpass_hz:
+        mag = mag / np.sqrt(1.0 + (f / lowpass_hz) ** 2)
+    if highpass_hz:
+        ratio = f / highpass_hz
+        mag = mag * ratio / np.sqrt(1.0 + ratio**2)
+    return mag
+
+
+def equalize(
+    x: np.ndarray, fs: float, oversample: int, lowpass_hz: float | None, highpass_hz: float | None
+) -> np.ndarray:
+    """Divide the known chain response out of x (n, 1) inside the velocity band, so amplitudes read true there.
+
+    Magnitude only (zero phase): RMS, displacement and spectrum come out right, the waveform keeps the small phase
+    shift of the analog parts. Outside the band nothing is changed (no boost of noise)."""
+    if oversample <= 1 and not lowpass_hz and not highpass_hz:
+        return x
+    n = len(x)
+    spec = np.fft.rfft(x, axis=0)
+    f = np.fft.rfftfreq(n, 1.0 / fs)
+    band = (f >= DEFAULT_PARAMS.band_low_hz) & (f <= min(DEFAULT_PARAMS.band_high_hz, 0.9 * fs / 2))
+    gain = np.ones_like(f)
+    gain[band] = 1.0 / chain_response(f[band], fs, oversample, lowpass_hz, highpass_hz)
+    return np.fft.irfft(spec * gain[:, None], n=n, axis=0)
+
+
 # ---------------- signal ----------------
 def _peak_amp(freqs: np.ndarray, amp: np.ndarray, hz: float) -> float:
     m = np.abs(freqs - hz) <= PEAK_TOLERANCE_HZ
@@ -215,6 +279,7 @@ def compute_hs_frame(
     elapsed_s: float,
     drop_pct: float,
     now: datetime | None = None,
+    oversample: int = 1,
 ) -> dict[str, Any] | None:
     """The last seconds of ADC counts (one channel, uniform at fs) -> HsFrame dict (camelCase, contracts/openapi.yaml).
 
@@ -224,13 +289,16 @@ def compute_hs_frame(
     n3 = int(WAVE_SECONDS * fs)
     if len(counts) < n3 + 2 * int(0.5 * fs) + 1:
         return None
-    volts = counts * (vref / (max_counts + 1))
+    # A sample is the sum of `oversample` conversions, each 0..1023 (max_counts = oversample * 1023)
+    volts = counts * vref / (oversample * (max_counts // oversample + 1))
     value = to_value(volts, cfg)[:, None]
+    lp, hp = cfg.get("lowpass_hz"), cfg.get("highpass_hz")
     if cfg["quantity"] == "accel_g":
-        acc = (value - value.mean()) * GRAVITY_MS2  # m/s^2, the DC bias is not vibration
+        acc = equalize((value - value.mean()) * GRAVITY_MS2, fs, oversample, lp, hp)  # m/s^2, DC bias removed
         vel_full = to_velocity_mms(acc, fs)
         disp_full = to_displacement_um(acc, fs)
     else:  # velocity output in mm/s
+        value = equalize(value, fs, oversample, lp, hp)
         vel_full = integrate_band(value, fs, 0)  # band-pass only
         acc = integrate_band(value / 1000.0, fs, -1)  # derivative of m/s -> m/s^2
         disp_full = integrate_band(value / 1000.0, fs, 1) * 1e6
@@ -276,6 +344,7 @@ def compute_hs_frame(
         "clipping": bool(window.min() <= 0 or window.max() >= max_counts),
         "sampleRateHz": float(fs),
         "adcBits": int(max_counts).bit_length(),
+        "correction": {"oversample": int(oversample), "lowpassHz": lp, "highpassHz": hp},
         "waveform": {"t": t, "v": wave.tolist()},
         "spectrum": {"hz": grid_hz.tolist(), "v": spec.tolist()},
         "peaks": peaks,
@@ -415,7 +484,7 @@ class HsMeasurer:
             stream, packets = self._handshake(port, stop)
             if stream.header is None:
                 return
-            fs, max_counts, vref = stream.header
+            fs, max_counts, vref, oversample = stream.header
             if fs <= 0 or max_counts <= 0 or vref <= 0:
                 raise HsError("hs_unavailable")
             placer = SamplePlacer(int(self._window_s * fs * 1.1))
@@ -443,6 +512,7 @@ class HsMeasurer:
                         levels,
                         placer.total / fs,
                         placer.drain_loss(),
+                        oversample=oversample,
                     )
                     if frame is not None:
                         self._set(stop, frame=frame)
