@@ -1310,6 +1310,20 @@ components:
         quantity: {type: string, enum: [accel_g, velocity_mms], description: What the sensor outputs. accel_g is integrated once for velocity; velocity_mms is used as velocity and differentiated for acceleration.}
         a: {$ref: '#/components/schemas/HsPoint'}
         b: {$ref: '#/components/schemas/HsPoint'}
+        lowpass_hz:
+          type: [number, 'null']
+          exclusiveMinimum: 0
+          maximum: 100000
+          description: |
+            -3 dB cutoff of the analog low-pass in front of the Arduino pin (RC: 1 / (2 pi R C)), or null for none.
+            Together with the Arduino's 8-sample averaging it lowers the reading as frequency rises; the device
+            divides that known response out inside 10-250 Hz (zero-phase, magnitude only) so velocity, displacement
+            and spectrum are not read low. Absent = null = no correction for this filter.
+        highpass_hz:
+          type: [number, 'null']
+          exclusiveMinimum: 0
+          maximum: 100000
+          description: -3 dB cutoff of the AC-coupling high-pass in front of the Arduino pin, or null for none (DC-coupled). Corrected the same way.
     HsState:
       type: object
       required: [state, message, frame, config, configured]
@@ -1328,7 +1342,7 @@ components:
         One second of the reference sensor, camelCase like LiveMeasureFrame. One channel: velocity in mm/s (band
         10-250 Hz, same chain as the MPU-6050 so the two compare), displacement peak-to-peak in um, waveform last 3 s
         at 100 points/s, spectrum 0-200 Hz step 0.5 Hz (peak mm/s). No gravity levelling and no noise profile.
-      required: [elapsedSec, rms, displacement, level, min20, mean20, max20, peakAccel, dropPct, clipping, sampleRateHz, adcBits, waveform, spectrum, peaks, at]
+      required: [elapsedSec, rms, displacement, level, min20, mean20, max20, peakAccel, dropPct, clipping, sampleRateHz, adcBits, correction, waveform, spectrum, peaks, at]
       properties:
         elapsedSec: {type: number}
         rms: {type: number, description: Velocity RMS mm/s over the last 3 s}
@@ -1341,6 +1355,14 @@ components:
         dropPct: {type: number, description: Percent of samples lost (gaps in the Arduino sequence number or bad checksums) since the last frame}
         clipping: {type: boolean, description: The ADC reached 0 or full scale}
         sampleRateHz: {type: number, description: Output rate the Arduino reported (its own clock, not checked against the Pi)}
+        correction:
+          type: object
+          description: What was divided out of this frame so the user can see it (the averaging is reported by the Arduino header, the filters come from HsConfig).
+          required: [oversample, lowpassHz, highpassHz]
+          properties:
+            oversample: {type: integer, description: ADC conversions the Arduino averages into one sample (1 = none)}
+            lowpassHz: {type: [number, 'null']}
+            highpassHz: {type: [number, 'null']}
         adcBits: {type: integer, description: Bits needed for the full-scale count of one sample (the Arduino sums 8 conversions, so 13 for a 10-bit ADC)}
         waveform:
           type: object
