@@ -162,3 +162,22 @@ CREATE TABLE IF NOT EXISTS measure_sessions (
     by_user         TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_measure_sessions_machine ON measure_sessions(machine_id, at);
+
+-- Calibration (super_admin): one stored recording of the reference sensor (Hansford HS-421T, 0-5 V velocity RMS
+-- through an ADS1115). Recorded on its own, never at the same time as the main sensor; compared with
+-- measure_sessions afterwards. machine_id is optional so a reading can be paired with that machine's sessions.
+CREATE TABLE IF NOT EXISTS hs_readings (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    at          TEXT NOT NULL,
+    time_synced INTEGER NOT NULL DEFAULT 0,
+    machine_id  TEXT REFERENCES measure_machines(id) ON DELETE SET NULL,
+    point       TEXT NOT NULL DEFAULT '',     -- measurement point, free text
+    duration_s  REAL NOT NULL,
+    samples     INTEGER NOT NULL,
+    mean_mms    REAL NOT NULL,                -- velocity RMS, mean over the recording
+    min_mms     REAL NOT NULL,                -- of one-second averages
+    max_mms     REAL NOT NULL,
+    out_of_range INTEGER NOT NULL DEFAULT 0,  -- 1 = some reading was outside the sensor's 0-5 V
+    by_user     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_hs_readings_at ON hs_readings(at);

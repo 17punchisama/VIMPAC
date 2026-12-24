@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import Any
 
 from fastapi import FastAPI, Request, Response
 
@@ -23,6 +24,7 @@ from app.live.measurer import LiveMeasurer
 from app.live.probe import ProbeSensor
 from app.models.predictor import Predictor
 from app.repositories import data
+from app.repositories import hs as hs_repo
 from app.repositories.db import Database
 from app.web_static import API_CSP, SECURITY_HEADERS, install_static
 
@@ -65,10 +67,16 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             predictor=Predictor.load(settings.models_dir) if settings.models_dir else None,
             noise_profile_dir=settings.collect_dir,
         )
+    db = Database(settings.db_path, settings.busy_timeout_ms)
+    db.migrate()
     if services.hs is None:
+
+        def store_hs(setup: dict[str, Any], result: dict[str, Any]) -> int:
+            with db.transaction() as conn:
+                return hs_repo.add(conn, setup, result, setup["by"], setup["time_synced"])
+
         services.hs = HsMeasurer(
-            HsConfigStore(settings.collect_dir),
-            lambda: open_ads1115(settings.hs_i2c_bus, settings.hs_rdy_gpio, settings.hs_gpiochip),
+            HsConfigStore(settings.collect_dir), lambda: open_ads1115(settings.hs_i2c_bus), store_hs
         )
     # One sensor, two users: a recording ends a running live session; live cannot start during a recording.
     services.live_measure.collect_busy = services.collect.busy
@@ -76,8 +84,6 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     if isinstance(services.sensor, NullSensor) and settings.real_sensor:
         services.sensor = ProbeSensor(busy=lambda: services.collect.busy() or services.live_measure.running())
     configure_gate(settings.hash_concurrency, settings.hash_wait_seconds)
-    db = Database(settings.db_path, settings.busy_timeout_ms)
-    db.migrate()
     ctx = AppContext(
         settings=settings,
         db=db,

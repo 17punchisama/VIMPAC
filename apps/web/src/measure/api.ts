@@ -16,6 +16,8 @@ import type {
   DeviceDetails,
   HsConfig,
   HsHandle,
+  HsReading,
+  HsSetup,
   HsState,
   LiveFrame,
   LiveHandle,
@@ -67,8 +69,11 @@ export interface MeasureApi {
   /** Reference sensor (HS-421T through an ADS1115), super_admin only. */
   hsConfig(): Promise<HsConfig>;
   saveHsConfig(cfg: HsConfig): Promise<HsConfig>;
-  /** Start reading it; `onState` gets every poll (about once a second) until cancel() or an error. */
-  startHs(setup: { rpm: number | null; supplyHz: number | null }, onState: (s: HsState) => void, onError: (e: ApiError) => void): HsHandle;
+  /** Record it for a set time; `onState` gets every poll (about once a second) until the recording is done, cancel() or an error. The result is stored by the device. */
+  startHs(setup: HsSetup, onState: (s: HsState) => void, onError: (e: ApiError) => void): HsHandle;
+  /** Stored recordings, newest first, each with the main sensor's latest session of the same machine. */
+  hsReadings(): Promise<HsReading[]>;
+  deleteHsReading(id: number): Promise<void>;
   network(): Promise<NetworkOverview>;
   connectWifi(ssid: string, password: string): Promise<void>;
   connectSaved(ssid: string): Promise<void>;
@@ -124,15 +129,17 @@ const LIVE_ERRORS: Record<string, string> = {
 };
 
 const HS_ERRORS: Record<string, string> = {
-  hs_unavailable: 'Cannot read the reference sensor. Check the ADS1115 wiring, including its ALERT/RDY pin, and that the second I2C bus is enabled.',
+  hs_unavailable: 'Cannot read the reference sensor. Check the ADS1115 wiring (VDD, GND, SDA, SCL, ADDR to GND) and that I2C is enabled.',
   hs_bad_config: 'The sensor mapping is not valid. Check the two points.',
+  hs_no_data: 'No readings were collected. Try again.',
+  not_found: 'That machine is not registered.',
   internal: 'Could not read the reference sensor. Please try again.',
   forbidden: 'Calibration is for super admins only.',
 };
 
 const POLL_MS = 1000;
 
-function realStartHs(setup: { rpm: number | null; supplyHz: number | null }, onState: (s: HsState) => void, onError: (e: ApiError) => void): HsHandle {
+function realStartHs(setup: HsSetup, onState: (s: HsState) => void, onError: (e: ApiError) => void): HsHandle {
   let over = false;
   let timer: ReturnType<typeof setInterval> | undefined;
   const stopPolling = () => {
@@ -149,13 +156,17 @@ function realStartHs(setup: { rpm: number | null; supplyHz: number | null }, onS
       const st = await request<HsState>('GET', '/calibration/hs/frame');
       if (over) return;
       if (st.state === 'error') return fail(new ApiError('http', 503, '', st.message ?? 'internal'));
+      if (st.state === 'done') {
+        stopPolling();
+        return onState(st);
+      }
       if (st.state === 'idle') return fail(new ApiError('http', 409, 'Reading the reference sensor has stopped. Start again.', 'idle'));
       onState(st);
     } catch (e) {
       fail(e);
     }
   };
-  request('POST', '/calibration/hs/start', { rpm: setup.rpm, supply_hz: setup.supplyHz })
+  request('POST', '/calibration/hs/start', { duration_s: setup.durationSec, point: setup.point, machine_id: setup.machineId })
     .then(() => {
       if (!over) timer = setInterval(() => void poll(), POLL_MS);
     })
@@ -272,6 +283,8 @@ export const realMeasureApi: MeasureApi = {
   hsConfig: () => request<HsConfig>('GET', '/calibration/hs/config'),
   saveHsConfig: (cfg) => request<HsConfig>('PUT', '/calibration/hs/config', cfg),
   startHs: realStartHs,
+  hsReadings: () => request<HsReading[]>('GET', '/calibration/hs/readings'),
+  deleteHsReading: (id) => request('DELETE', `/calibration/hs/readings/${id}`).then(() => undefined),
   network: async () => toOverview(await request<OverviewDto>('GET', '/network/overview')),
   connectWifi: (ssid, password) => request('POST', '/network/wifi/connect', { ssid, password }).then(() => undefined),
   connectSaved: (ssid) => request('POST', '/network/wifi/saved/connect', { ssid }).then(() => undefined),
