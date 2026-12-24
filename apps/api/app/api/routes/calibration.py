@@ -46,7 +46,14 @@ def hs_start(
     with ctx.db.transaction() as conn:
         if body.machine_id and not measure_repo.machine_exists(conn, body.machine_id):
             raise ApiError(404, "not_found", "machine not found")
-        audit.write(conn, user["id"], "calibration.hs_start", target=body.machine_id, time_synced=_synced(ctx))
+        audit.write(
+            conn,
+            user["id"],
+            "calibration.hs_start",
+            target=body.machine_id,
+            detail="live" if body.duration_s is None else None,
+            time_synced=_synced(ctx),
+        )
     ctx.services.hs.start(
         {
             "duration_s": body.duration_s,

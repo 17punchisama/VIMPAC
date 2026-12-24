@@ -17,6 +17,7 @@ import logging
 import os
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol
@@ -33,6 +34,8 @@ MIN_DURATION_S, MAX_DURATION_S, DEFAULT_DURATION_S = 10, 600, 30
 # a reading outside this range of volts is not the sensor's 0-5 V output: broken wire, wrong pin or no supply
 V_LOW, V_HIGH = -0.1, 5.3
 IDLE_TIMEOUT_S = 30.0
+LIVE_SECONDS = 60  # how much history the live view keeps (one point per second)
+LEVEL_SECONDS = 20  # min / mean / max of the live view cover this long, like the main sensor's
 
 
 class HsError(Exception):
@@ -112,6 +115,34 @@ def summarize(volts: list[float], cfg: dict[str, Any], hz: float = POLL_HZ) -> d
     }
 
 
+class LiveWindow:
+    """What the live view shows: one-second averages of the last minute, in mm/s (not stored anywhere)."""
+
+    def __init__(self, cfg: dict[str, Any], hz: float) -> None:
+        self._cfg, self._per_s = cfg, max(1, round(hz))
+        self._second: list[float] = []
+        self._values: deque[float] = deque(maxlen=LIVE_SECONDS)
+
+    def add(self, volts: float) -> None:
+        self._second.append(volts)
+        if len(self._second) >= self._per_s:
+            self._values.append(float(to_value(float(np.mean(self._second)), self._cfg)))
+            self._second = []
+
+    def frame(self) -> dict[str, Any] | None:
+        """None until the first full second. `history` is oldest first, the last point is now."""
+        if not self._values:
+            return None
+        last = list(self._values)[-LEVEL_SECONDS:]
+        return {
+            "now": self._values[-1],
+            "min20": min(last),
+            "mean20": float(np.mean(last)),
+            "max20": max(last),
+            "history": list(self._values),
+        }
+
+
 # ---------------- converter ----------------
 class Adc(Protocol):
     def read_volts(self) -> float: ...
@@ -149,14 +180,15 @@ class HsMeasurer:
 
     @staticmethod
     def _blank(state: str, message: str | None = None) -> dict[str, Any]:
-        return {"state": state, "message": message, "progress": None, "current": None, "result": None}
+        return {"state": state, "message": message, "progress": None, "current": None, "live": None, "result": None}
 
     def running(self) -> bool:
         t = self._thread
         return t is not None and t.is_alive()
 
     def start(self, setup: dict[str, Any]) -> None:
-        """setup: duration_s, point, machine_id, plus whatever on_done needs (user id, time_synced)."""
+        """setup: duration_s (None = live view only: runs until stopped and stores nothing), point, machine_id, plus
+        whatever on_done needs (user, time_synced)."""
         self.stop()
         with self._lock:
             self._stop = threading.Event()
@@ -191,22 +223,27 @@ class HsMeasurer:
         adc = None
         try:
             cfg = validate_config(self.config.load())
-            duration = float(setup["duration_s"])
+            duration = float(setup["duration_s"]) if setup.get("duration_s") is not None else None
             adc = self._adc_factory()
+            window = LiveWindow(cfg, self._hz)
             volts: list[float] = []
-            started = self._perf()
+            samples, started = 0, self._perf()
             next_at = started
             while not stop.is_set():
                 v = adc.read_volts()
-                volts.append(v)
+                samples += 1
+                if duration is not None:  # a live view keeps no samples
+                    volts.append(v)
+                window.add(v)
                 elapsed = self._perf() - started
                 self._set(
                     stop,
                     state="running",
                     current={"volts": v, "value": float(to_value(v, cfg))},
-                    progress={"elapsed_s": round(elapsed, 1), "duration_s": duration, "samples": len(volts)},
+                    live=window.frame(),
+                    progress={"elapsed_s": round(elapsed, 1), "duration_s": duration, "samples": samples},
                 )
-                if elapsed >= duration:
+                if duration is not None and elapsed >= duration:
                     break
                 with self._lock:
                     stale = self._perf() - self._last_poll > self._idle

@@ -28,6 +28,6 @@ class HsConfigIn(_Strict):
 
 
 class HsStartRequest(_Strict):
-    duration_s: Annotated[int, Field(ge=10, le=600)] = 30
+    duration_s: Annotated[int | None, Field(ge=10, le=600)] = 30  # None: live view only, nothing stored
     point: Annotated[str, Field(max_length=80)] = ""
     machine_id: Annotated[str | None, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,31}$")] = None

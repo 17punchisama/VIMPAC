@@ -9,7 +9,7 @@ afterEach(() => {
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const CFG = { a: { volts: 0, value: 0 }, b: { volts: 5, value: 20 } } as const;
 const SETUP = { durationSec: 30, point: 'motor 1', machineId: 'M1' };
-const state = (s: string, extra: object = {}) => ({ state: s, message: null, progress: null, current: null, result: null, config: CFG, configured: true, ...extra });
+const state = (s: string, extra: object = {}) => ({ state: s, message: null, progress: null, current: null, live: null, result: null, config: CFG, configured: true, ...extra });
 
 describe('real reference-sensor client', () => {
   it('reads and saves the mapping', async () => {
@@ -58,6 +58,22 @@ describe('real reference-sensor client', () => {
     expect(calls[0]).toBe(`POST /api/v1/calibration/hs/start ${JSON.stringify({ duration_s: 30, point: 'motor 1', machine_id: 'M1' })}`);
     expect(states).toEqual(['running', 'running', 'done']);
     expect(calls.filter((c) => c.includes('/hs/frame'))).toHaveLength(3);
+  });
+
+  it('starts a live view with a null duration', async () => {
+    vi.useFakeTimers();
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push(`${init?.method ?? 'GET'} ${url} ${init?.body ?? ''}`.trim());
+        return url.endsWith('/hs/frame') ? json(state('running')) : json({}, 202);
+      }),
+    );
+    const h = realMeasureApi.startHs({ durationSec: null, point: '', machineId: null }, () => undefined, () => undefined);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(calls[0]).toBe(`POST /api/v1/calibration/hs/start ${JSON.stringify({ duration_s: null, point: '', machine_id: null })}`);
+    h.cancel();
   });
 
   it('releases the converter on cancel', async () => {

@@ -12,6 +12,7 @@ from app.calibration.hs import (
     HsConfigStore,
     HsError,
     HsMeasurer,
+    LiveWindow,
     default_config,
     summarize,
     to_value,
@@ -104,6 +105,33 @@ def test_no_readings_is_an_error():
         summarize([], CFG)
 
 
+# ---------------- live window ----------------
+def test_live_window_shows_one_second_averages_of_the_last_minute():
+    w = LiveWindow(CFG, 10.0)
+    assert w.frame() is None
+    for _ in range(5):
+        w.add(1.0)
+    assert w.frame() is None  # not a full second yet
+    for _ in range(5):
+        w.add(3.0)
+    assert w.frame()["now"] == pytest.approx(to_value(2.0, CFG))
+    for _ in range(100 * 10):  # 100 s at 2.5 V
+        w.add(2.5)
+    f = w.frame()
+    assert len(f["history"]) == 60 and f["now"] == pytest.approx(10.0)
+    assert f["min20"] == f["mean20"] == f["max20"] == pytest.approx(10.0)
+
+
+def test_levels_cover_the_last_twenty_seconds_only():
+    w = LiveWindow(CFG, 10.0)
+    for v in [1.0] * 40 + [3.0] * 20:  # 4 s low, 2 s high; with 10/s that is 6 seconds
+        w.add(v)
+    for _ in range(18 * 10):
+        w.add(3.0)
+    f = w.frame()
+    assert f["min20"] == pytest.approx(12.0)  # the low seconds are older than 20 s
+
+
 # ---------------- session ----------------
 class FakeAdc:
     def __init__(self, volts: float = 2.5, fail_after: int | None = None) -> None:
@@ -167,6 +195,20 @@ def test_progress_and_current_value_are_reported(tmp_path):
     assert st["current"] == {"volts": 1.0, "value": pytest.approx(4.0)}
     assert st["progress"]["duration_s"] == 10
     m.stop()
+
+
+def test_live_view_never_ends_stores_nothing_and_reports_the_window(tmp_path):
+    adc = FakeAdc(2.5)
+    m, saved = fast(tmp_path, adc)
+    m.start({"duration_s": None})
+    assert wait_for(lambda: (m.frame()["live"] or {}).get("now") is not None)
+    st = m.frame()
+    assert st["state"] == "running" and st["live"]["now"] == pytest.approx(10.0)
+    assert st["progress"]["duration_s"] is None and st["result"] is None
+    time.sleep(0.2)
+    assert m.frame()["state"] == "running" and saved == []
+    m.stop()
+    assert adc.closed and saved == []
 
 
 def test_stopping_early_stores_nothing(tmp_path):
@@ -304,6 +346,19 @@ def test_reading_is_paired_with_the_main_sensor_of_the_same_machine(make_client,
     assert wait_for(lambda: c.get(f"{API}/calibration/hs/frame").json()["state"] == "done")
     main = c.get(f"{API}/calibration/hs/readings").json()[0]["main"]
     assert main["rms"] == 11.0 and main["diff_pct"] == pytest.approx(10.0)  # (11 - 10) / 10
+
+
+def test_live_view_through_the_endpoint(make_client, tmp_path):
+    adc = FakeAdc(2.5)
+    c = make_app_client(make_client, tmp_path, adc)
+    sign_in(c, "boss", "super_admin")
+    assert c.post(f"{API}/calibration/hs/start", json={"duration_s": None}).status_code == 202
+    assert wait_for(lambda: c.get(f"{API}/calibration/hs/frame").json()["live"] is not None)
+    assert c.get(f"{API}/calibration/hs/frame").json()["state"] == "running"
+    assert c.post(f"{API}/calibration/hs/stop").status_code == 204
+    assert c.get(f"{API}/calibration/hs/readings").json() == []
+    audit = c.get(f"{API}/audit").json()
+    assert any(a["action"] == "calibration.hs_start" and a["detail"] == "live" for a in audit)
 
 
 def test_converter_error_shows_in_the_frame(make_client, tmp_path):

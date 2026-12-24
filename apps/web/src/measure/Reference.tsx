@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../api/client';
 import { useApi } from '../hooks';
+import { SignalChart, type AxisKey } from './charts';
 import { useMeasure } from './context';
 import { clock, mmss, shortDate } from './format';
 import { ErrorNote } from './Shell';
 import type { HsConfig, HsHandle, HsReading, HsState } from './types';
 
+const ONLY_X: Record<AxisKey, boolean> = { x: true, y: false, z: false };
 const num = (v: number, d = 2) => (Number.isFinite(v) ? v.toFixed(d) : '—');
 const DURATIONS = [30, 60, 120, 300];
 
@@ -186,7 +188,9 @@ export function Reference() {
   const measure = useMeasure();
   const machines = useApi(() => measure.history(), [measure]);
   const readings = useApi(() => measure.hsReadings(), [measure]);
-  const [running, setRunning] = useState(false);
+  /** what is running: a live view (nothing stored) or a timed recording (stored when done) */
+  const [mode, setMode] = useState<'live' | 'record' | null>(null);
+  const running = mode !== null;
   const [hs, setHs] = useState<HsState | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [point, setPoint] = useState('');
@@ -200,17 +204,17 @@ export function Reference() {
     setHs(null);
     setError(null);
     handle.current = measure.startHs(
-      { durationSec: duration, point: point.trim(), machineId: machineId || null },
+      { durationSec: mode === 'live' ? null : duration, point: point.trim(), machineId: machineId || null },
       (s) => {
         setHs(s);
         if (s.state === 'done') {
-          setRunning(false);
+          setMode(null);
           reloadReadings();
         }
       },
       (e) => {
         setError(e);
-        setRunning(false);
+        setMode(null);
       },
     );
     return () => {
@@ -219,10 +223,11 @@ export function Reference() {
     };
     // the fields are read when starting; they are disabled while recording
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [measure, running]);
+  }, [measure, mode]);
 
   const progress = hs?.progress ?? null;
   const result = hs?.state === 'done' ? hs.result : null;
+  const live = hs?.live ?? null;
 
   return (
     <section className="vz-card" aria-labelledby="vz-ref-h">
@@ -230,18 +235,30 @@ export function Reference() {
         <div>
           <h2 id="vz-ref-h">Reference sensor (Hansford HS-421T)</h2>
           <p>
-            Reads the sensor&apos;s 0–5 V velocity RMS through an ADS1115 on the same I2C bus, for a set time, and stores the result. It is never compared live: record the reference, then the GY-521 on the Measure page, and compare the stored values below.
+            Reads the sensor&apos;s 0–5 V velocity RMS through an ADS1115 on the same I2C bus. Live view shows the value as it changes and stores nothing; Start recording reads for a set time and stores the result. They are never compared live: record the reference, then the GY-521 on the Measure page, and compare the stored values below.
           </p>
         </div>
         <div className="vz-row">
           {running && progress && (
             <span className="vz-live">
-              <i className="vz-dot vz-dot--live" aria-hidden="true" /> Recording · {mmss(progress.elapsed_s)} / {mmss(progress.duration_s)}
+              <i className="vz-dot vz-dot--live" aria-hidden="true" /> {mode === 'live' ? 'Live' : 'Recording'} · {mmss(progress.elapsed_s)}
+              {progress.duration_s !== null ? ` / ${mmss(progress.duration_s)}` : ''}
             </span>
           )}
-          <button type="button" className={`vz-btn ${running ? '' : 'vz-btn--primary'}`} onClick={() => setRunning((r) => !r)}>
-            {running ? 'Cancel' : 'Start recording'}
-          </button>
+          {running ? (
+            <button type="button" className="vz-btn" onClick={() => setMode(null)}>
+              {mode === 'live' ? 'Stop' : 'Cancel'}
+            </button>
+          ) : (
+            <>
+              <button type="button" className="vz-btn" onClick={() => setMode('live')}>
+                Live view
+              </button>
+              <button type="button" className="vz-btn vz-btn--primary" onClick={() => setMode('record')}>
+                Start recording
+              </button>
+            </>
+          )}
         </div>
       </div>
       {measure.mode === 'mock' && (
@@ -287,14 +304,23 @@ export function Reference() {
         </p>
       )}
       {running && !progress && !error && <p role="status">Starting the ADS1115…</p>}
-      {running && progress && (
-        <div className="vz-progress">
-          <div>
-            <span>
-              Now {hs?.current ? `${num(hs.current.value)} mm/s (${num(hs.current.volts, 3)} V)` : '—'}
-            </span>
-            <span>{progress.samples} readings</span>
+      {running && live && (
+        <section aria-label="Live reference reading">
+          <div className="vz-grid vz-grid--stats">
+            <Stat title="Velocity RMS now" value={num(live.now)} unit="mm/s" note={hs?.current ? `${num(hs.current.volts, 3)} V at the ADC` : undefined} />
+            <Stat title="Min, 20 s" value={num(live.min20)} unit="mm/s" />
+            <Stat title="Mean, 20 s" value={num(live.mean20)} unit="mm/s" />
+            <Stat title="Max, 20 s" value={num(live.max20)} unit="mm/s" />
           </div>
+          <div className="vz-card">
+            <h3>Last minute (mm/s, one point per second)</h3>
+            <SignalChart label="Reference velocity RMS over the last minute" xs={live.history.map((_, i) => i - (live.history.length - 1))} series={{ x: live.history, y: [], z: [] }} shown={ONLY_X} unit="s" />
+          </div>
+        </section>
+      )}
+      {running && mode === 'record' && progress && progress.duration_s !== null && (
+        <div className="vz-progress">
+          <span>{progress.samples} readings</span>
           <progress value={progress.elapsed_s} max={progress.duration_s} aria-label="Recording progress" />
         </div>
       )}

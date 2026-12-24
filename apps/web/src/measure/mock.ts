@@ -383,13 +383,18 @@ export function createMockMeasureApi(opts: MockMeasureOptions = {}): MeasureApi 
       }
       const rand = rng(11);
       let elapsed = 0;
+      const liveHistory: number[] = [];
       const tick = (): void => {
-        elapsed = Math.min(setup.durationSec, elapsed + collectSpeed);
+        elapsed = setup.durationSec === null ? elapsed + 1 : Math.min(setup.durationSec, elapsed + collectSpeed);
         const value = 4.2 + (rand() - 0.5) * 0.1;
         const base = { message: null, config: hsConfig, configured: hsConfigured };
         const progress = { elapsed_s: elapsed, duration_s: setup.durationSec, samples: Math.round(elapsed * 10) };
         const current = { volts: value / 4, value };
-        if (elapsed < setup.durationSec) return onState({ ...base, state: 'running', progress, current, result: null });
+        liveHistory.push(value);
+        if (liveHistory.length > 60) liveHistory.shift();
+        const last = liveHistory.slice(-20);
+        const live = { now: value, min20: Math.min(...last), mean20: last.reduce((a, b) => a + b, 0) / last.length, max20: Math.max(...last), history: [...liveHistory] };
+        if (setup.durationSec === null || elapsed < setup.durationSec) return onState({ ...base, state: 'running', progress, current, live, result: null });
         clearInterval(timer);
         const reading: HsReading = {
           id: ++hsId,
@@ -397,7 +402,7 @@ export function createMockMeasureApi(opts: MockMeasureOptions = {}): MeasureApi 
           time_synced: true,
           machine_id: setup.machineId,
           point: setup.point,
-          duration_s: setup.durationSec,
+          duration_s: setup.durationSec ?? 0,
           samples: progress.samples,
           mean_mms: 4.2,
           min_mms: 4.15,
@@ -409,7 +414,7 @@ export function createMockMeasureApi(opts: MockMeasureOptions = {}): MeasureApi 
         hsReadings.unshift(reading);
         log('calibration.hs_start', setup.machineId ?? 'hs');
         const { id, mean_mms, min_mms, max_mms, samples, duration_s } = reading;
-        onState({ ...base, state: 'done', progress, current, result: { id, mean_mms, min_mms, max_mms, samples, duration_s, volts_mean: 1.05, out_of_range: false } });
+        onState({ ...base, state: 'done', progress, current, live, result: { id, mean_mms, min_mms, max_mms, samples, duration_s, volts_mean: 1.05, out_of_range: false } });
       };
       const timer = setInterval(tick, liveIntervalMs);
       tick();

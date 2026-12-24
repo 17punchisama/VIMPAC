@@ -73,6 +73,19 @@ describe('calibration page', () => {
     expect(await within(stored).findByText('Nothing stored yet.')).toBeInTheDocument();
   });
 
+  it('shows a live view without storing anything', async () => {
+    await open();
+    const card = await screen.findByRole('region', { name: /Reference sensor/ });
+    await userEvent.click(within(card).getByRole('button', { name: 'Live view' }));
+    const live = await within(card).findByRole('region', { name: 'Live reference reading' });
+    expect(within(live).getByText('Velocity RMS now')).toBeInTheDocument();
+    expect(within(live).getByText('Min, 20 s')).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+    await userEvent.click(within(card).getByRole('button', { name: 'Stop' }));
+    expect(within(card).getByText('Nothing stored yet.')).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Live view' })).toBeInTheDocument();
+  });
+
   it('pairs a reading with the main sensor of the chosen machine', async () => {
     await open();
     const card = await screen.findByRole('region', { name: /Reference sensor/ });

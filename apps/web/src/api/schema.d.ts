@@ -2352,8 +2352,11 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        /** @default 30 */
-                        duration_s?: number;
+                        /**
+                         * @description Seconds to record, then store. null = live view only: runs until stopped (or 30 s without polling) and stores nothing.
+                         * @default 30
+                         */
+                        duration_s?: number | null;
                         /**
                          * @description Measurement point
                          * @default
@@ -2981,8 +2984,20 @@ export interface components {
             message: string | null;
             progress: {
                 elapsed_s: number;
-                duration_s: number;
+                /** @description null in a live view */
+                duration_s: number | null;
                 samples: number;
+            } | null;
+            /** @description What the live view shows, null until the first full second. Present in a recording too. */
+            live: {
+                /** @description Velocity RMS mm/s, average of the last second */
+                now: number;
+                /** @description Smallest one-second average of the last 20 s */
+                min20: number;
+                mean20: number;
+                max20: number;
+                /** @description One-second averages in mm/s of the last 60 s, oldest first, last = now */
+                history: number[];
             } | null;
             current: {
                 volts: number;

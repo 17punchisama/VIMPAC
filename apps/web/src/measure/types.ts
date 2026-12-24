@@ -249,7 +249,8 @@ export interface HsResult {
 }
 
 export interface HsSetup {
-  durationSec: number;
+  /** seconds to record and store; null = live view only (nothing is stored) */
+  durationSec: number | null;
   point: string;
   machineId: string | null;
 }
@@ -257,7 +258,9 @@ export interface HsSetup {
 export interface HsState {
   state: 'idle' | 'connecting' | 'running' | 'done' | 'error';
   message: string | null;
-  progress: { elapsed_s: number; duration_s: number; samples: number } | null;
+  progress: { elapsed_s: number; duration_s: number | null; samples: number } | null;
+  /** the live window: one-second averages of the last minute, mm/s; null until the first full second */
+  live: { now: number; min20: number; mean20: number; max20: number; history: number[] } | null;
   /** the latest single reading, mm/s from the saved mapping */
   current: { volts: number; value: number } | null;
   result: HsResult | null;
