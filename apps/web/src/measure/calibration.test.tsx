@@ -104,7 +104,7 @@ describe('calibration page', () => {
     const b = within(form).getByLabelText('Point B · volts at the ADC input (V)');
     expect(b).toHaveValue('5');
     await userEvent.clear(b);
-    await userEvent.type(b, '0');
+    await userEvent.type(b, '1'); // the same as point A
     expect(within(form).getByRole('button', { name: 'Save mapping' })).toBeDisabled();
     await userEvent.clear(b);
     await userEvent.type(b, '4');

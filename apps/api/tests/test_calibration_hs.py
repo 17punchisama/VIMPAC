@@ -46,6 +46,12 @@ def test_config_words_use_polling_only():
 
 
 # ---------------- mapping ----------------
+def test_default_mapping_starts_at_one_volt():
+    d = default_config()
+    assert d == {"a": {"volts": 1.0, "value": 0.0}, "b": {"volts": 5.0, "value": 20.0}}
+    assert to_value(1.0, d) == 0.0 and to_value(3.0, d) == pytest.approx(10.0) and to_value(5.0, d) == pytest.approx(20.0)
+
+
 def test_mapping_is_a_line_through_two_points():
     assert to_value(2.5, CFG) == pytest.approx(10.0)
     assert to_value(0.0, CFG) == 0.0
@@ -134,7 +140,7 @@ def test_levels_cover_the_last_twenty_seconds_only():
 
 # ---------------- session ----------------
 class FakeAdc:
-    def __init__(self, volts: float = 2.5, fail_after: int | None = None) -> None:
+    def __init__(self, volts: float = 3.0, fail_after: int | None = None) -> None:
         self.volts, self.fail_after, self.reads, self.closed = volts, fail_after, 0, False
 
     def read_volts(self) -> float:
@@ -176,7 +182,7 @@ def fast(tmp_path, adc, on_done=None, **kw):
 
 
 def test_recording_ends_by_itself_stores_and_releases_the_converter(tmp_path):
-    adc = FakeAdc(2.5)
+    adc = FakeAdc(3.0)
     m, saved = fast(tmp_path, adc)
     m.start({"duration_s": 10, "point": "motor 1"})
     assert wait_for(lambda: m.frame()["state"] == "done")
@@ -188,17 +194,17 @@ def test_recording_ends_by_itself_stores_and_releases_the_converter(tmp_path):
 
 
 def test_progress_and_current_value_are_reported(tmp_path):
-    m, _ = fast(tmp_path, FakeAdc(1.0))
+    m, _ = fast(tmp_path, FakeAdc(2.0))
     m.start({"duration_s": 10})
     assert wait_for(lambda: m.frame()["current"] is not None)
     st = m.frame()
-    assert st["current"] == {"volts": 1.0, "value": pytest.approx(4.0)}
+    assert st["current"] == {"volts": 2.0, "value": pytest.approx(5.0)}
     assert st["progress"]["duration_s"] == 10
     m.stop()
 
 
 def test_live_view_never_ends_stores_nothing_and_reports_the_window(tmp_path):
-    adc = FakeAdc(2.5)
+    adc = FakeAdc(3.0)
     m, saved = fast(tmp_path, adc)
     m.start({"duration_s": None})
     assert wait_for(lambda: (m.frame()["live"] or {}).get("now") is not None)
@@ -300,7 +306,7 @@ def make_app_client(make_client, tmp_path, adc):
 
 
 def test_super_admin_configures_records_and_deletes(make_client, tmp_path):
-    adc = FakeAdc(2.5)
+    adc = FakeAdc(2.5)  # 10 mm/s with the 0-5 V mapping saved below
     c = make_app_client(make_client, tmp_path, adc)
     sign_in(c, "boss", "super_admin")
     assert c.get(f"{API}/calibration/hs/config").json() == default_config()
@@ -328,7 +334,7 @@ def test_super_admin_configures_records_and_deletes(make_client, tmp_path):
 
 
 def test_reading_is_paired_with_the_main_sensor_of_the_same_machine(make_client, tmp_path):
-    c = make_app_client(make_client, tmp_path, FakeAdc(2.5))  # 10 mm/s with the default mapping
+    c = make_app_client(make_client, tmp_path, FakeAdc(3.0))  # 10 mm/s with the default mapping (1 V = 0, 5 V = 20)
     sign_in(c, "boss", "super_admin")
     machine = {
         "id": "M1",
@@ -349,7 +355,7 @@ def test_reading_is_paired_with_the_main_sensor_of_the_same_machine(make_client,
 
 
 def test_live_view_through_the_endpoint(make_client, tmp_path):
-    adc = FakeAdc(2.5)
+    adc = FakeAdc(3.0)
     c = make_app_client(make_client, tmp_path, adc)
     sign_in(c, "boss", "super_admin")
     assert c.post(f"{API}/calibration/hs/start", json={"duration_s": None}).status_code == 202

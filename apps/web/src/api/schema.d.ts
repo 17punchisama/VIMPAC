@@ -2268,7 +2268,7 @@ export interface paths {
         /**
          * Reference sensor (Hansford HS-421T, 0-5 V velocity RMS output, read by an ADS1115 ADC on the MPU-6050's I2C bus
          *     with no ALERT/RDY wire): how volts at the ADC map to mm/s. super_admin only. Stored in the collect folder; the
-         *     default (0 V = 0 mm/s, 5 V = 20 mm/s) is a placeholder to be checked against the sensor label (docs/hs-reference-setup.md).
+         *     default (1 V = 0 mm/s, 5 V = 20 mm/s) is a placeholder to be checked against the sensor label (docs/hs-reference-setup.md).
          */
         get: {
             parameters: {
@@ -2953,7 +2953,7 @@ export interface components {
         };
         /**
          * @description Straight line through two known points: mm/s = a.value + (volts - a.volts) * (b.value - a.value) / (b.volts - a.volts).
-         *     For the 0-5 V output of a 0-20 mm/s sensor: A = 0 V -> 0 mm/s, B = 5 V -> 20 mm/s.
+         *     For the 0-5 V output of a 0-20 mm/s sensor: A = 1 V -> 0 mm/s, B = 5 V -> 20 mm/s.
          */
         HsConfig: {
             a: components["schemas"]["HsPoint"];

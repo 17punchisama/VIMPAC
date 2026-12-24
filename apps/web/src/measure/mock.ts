@@ -215,7 +215,7 @@ function mockPreview({ sampleId, durationSec }: CollectFile): CollectPreview {
   };
 }
 
-const HS_DEFAULT: HsConfig = { a: { volts: 0, value: 0 }, b: { volts: 5, value: 20 } };
+const HS_DEFAULT: HsConfig = { a: { volts: 1, value: 0 }, b: { volts: 5, value: 20 } };
 
 export interface MockMeasureOptions {
   /** wall-clock ms between live frames */

@@ -63,7 +63,7 @@ function MappingForm() {
   return (
     <form className="vz-form" aria-label="Sensor mapping" onSubmit={(e) => void submit(e)}>
       <p>
-        The 0–5 V output is the velocity RMS the sensor has already worked out. Give two points from its label: the voltage at the ADS1115 and the mm/s it stands for. For a 0–20 mm/s sensor: 0 V = 0 mm/s and 5 V = 20 mm/s.
+        The 0–5 V output is the velocity RMS the sensor has already worked out. Give two points from its label: the voltage at the ADS1115 and the mm/s it stands for. For a 0–20 mm/s sensor with a 1–5 V output: 1 V = 0 mm/s and 5 V = 20 mm/s.
         See docs/hs-reference-setup.md.
       </p>
       <div className="vz-fieldset vz-fieldset--row">
@@ -300,7 +300,7 @@ export function Reference() {
       {error && <ErrorNote error={error} />}
       {hs && !hs.configured && (
         <p className="vz-note vz-note--bad" role="alert">
-          No sensor mapping has been saved. The values use a placeholder (0 V = 0 mm/s, 5 V = 20 mm/s) and may not be real. Save the mapping first.
+          No sensor mapping has been saved. The values use a placeholder (1 V = 0 mm/s, 5 V = 20 mm/s) and may not be real. Save the mapping first.
         </p>
       )}
       {running && !progress && !error && <p role="status">Starting the ADS1115…</p>}

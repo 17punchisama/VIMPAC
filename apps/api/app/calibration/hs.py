@@ -32,7 +32,7 @@ CONFIG_NAME = "hs_config.json"
 POLL_HZ = 10.0
 MIN_DURATION_S, MAX_DURATION_S, DEFAULT_DURATION_S = 10, 600, 30
 # a reading outside this range of volts is not the sensor's 0-5 V output: broken wire, wrong pin or no supply
-V_LOW, V_HIGH = -0.1, 5.3
+V_LOW, V_HIGH = 0, 5.3
 IDLE_TIMEOUT_S = 30.0
 LIVE_SECONDS = 60  # how much history the live view keeps (one point per second)
 LEVEL_SECONDS = 20  # min / mean / max of the live view cover this long, like the main sensor's
@@ -46,9 +46,9 @@ class HsError(Exception):
 
 # ---------------- configuration (volts -> mm/s) ----------------
 def default_config() -> dict[str, Any]:
-    """Starting point only: 0 V = 0 mm/s and 5 V = 20 mm/s, the 0-5 V version of a 0-20 mm/s range. Check the range
+    """Starting point only: 1 V = 0 mm/s and 5 V = 20 mm/s, the 0-5 V version of a 0-20 mm/s range. Check the range
     code on the sensor's label. The page keeps warning (`configured` false) until a mapping is saved."""
-    return {"a": {"volts": 0.0, "value": 0.0}, "b": {"volts": 5.0, "value": 20.0}}
+    return {"a": {"volts": 1.0, "value": 0.0}, "b": {"volts": 5.0, "value": 20.0}}
 
 
 def validate_config(cfg: dict[str, Any]) -> dict[str, Any]:
