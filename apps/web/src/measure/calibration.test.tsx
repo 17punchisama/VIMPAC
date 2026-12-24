@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
@@ -7,8 +7,7 @@ import { createMockApi, DEMO_PASSWORD, DEMO_USER } from '../api/mock';
 import { ApiProvider } from '../context';
 import { MeasureProvider } from './context';
 import { createMockMeasureApi } from './mock';
-import { dominantHz, referenceCsv } from './Reference';
-import type { HsFrame } from './types';
+import { diffText } from './Reference';
 
 async function open(role: 'user' | 'super_admin' = 'super_admin') {
   window.location.hash = '#/calibration';
@@ -32,17 +31,11 @@ beforeEach(() => {
 });
 
 describe('calibration helpers', () => {
-  it('finds the strongest line inside the velocity band only', () => {
-    expect(dominantHz([0, 5, 10, 25, 50], [9, 8, 1, 4, 2])).toBe(25);
-    expect(dominantHz([0, 5], [1, 2])).toBeNull();
-  });
-
-  it('writes a reading as CSV in the units of a normal measurement', () => {
-    const frame = { rms: 2.5, displacement: 12, min20: 2, mean20: 2.4, max20: 3, peakAccel: 4, at: 'T', sampleRateHz: 860, dropPct: 0, clipping: false, peaks: [], spectrum: { hz: [0, 25], v: [0, 1.5] } } as unknown as HsFrame;
-    const csv = referenceCsv(frame, { point: '=HYPERLINK("x")', rpm: 1500, supplyHz: null });
-    expect(csv).toContain('velocity RMS (mm/s),2.5');
-    expect(csv).toContain('strongest frequency (Hz),25');
-    expect(csv).toContain('measurement point,"HYPERLINK(""x"")"');
+  it('writes the difference with a sign and one decimal', () => {
+    expect(diffText(10)).toBe('+10.0 %');
+    expect(diffText(-4.25)).toBe('−4.3 %');
+    expect(diffText(0)).toBe('0.0 %');
+    expect(diffText(null)).toBe('—');
   });
 });
 
@@ -68,31 +61,40 @@ describe('calibration page', () => {
     expect(await within(card).findByText(/Noise profile saved\. It is applied/)).toBeInTheDocument();
   });
 
-  it('reads the reference sensor, and warns until the mapping is saved', async () => {
+  it('records the reference sensor, stores it, and warns until the mapping is saved', async () => {
     await open();
     const card = await screen.findByRole('region', { name: /Reference sensor/ });
-    await userEvent.click(within(card).getByRole('button', { name: 'Start reading' }));
-    expect(await within(card).findByText('Velocity RMS')).toBeInTheDocument();
-    expect(within(card).getByRole('alert')).toHaveTextContent('No sensor mapping has been saved');
-    expect(within(card).getByRole('button', { name: 'Save result (CSV)' })).toBeDisabled();
+    await userEvent.click(within(card).getByRole('button', { name: 'Start recording' }));
+    expect(await within(card).findByText(/Stored as reading 1/)).toBeInTheDocument();
+    expect(within(card).getAllByRole('alert')[0]).toHaveTextContent('No sensor mapping has been saved');
+    const stored = within(card).getByRole('region', { name: 'Stored reference readings' });
+    expect(within(stored).getByText('4.20')).toBeInTheDocument();
+    await userEvent.click(within(stored).getByRole('button', { name: 'Delete reading 1' }));
+    expect(await within(stored).findByText('Nothing stored yet.')).toBeInTheDocument();
   });
 
-  it('shows the filter cutoffs, accepts them empty, and rejects a zero cutoff', async () => {
+  it('pairs a reading with the main sensor of the chosen machine', async () => {
+    await open();
+    const card = await screen.findByRole('region', { name: /Reference sensor/ });
+    const machine = within(card).getByLabelText('Machine');
+    await waitFor(() => expect(within(machine).getAllByRole('option').length).toBeGreaterThan(1));
+    await userEvent.selectOptions(machine, within(machine).getAllByRole('option')[1].getAttribute('value')!);
+    await userEvent.click(within(card).getByRole('button', { name: 'Start recording' }));
+    const stored = await within(card).findByRole('region', { name: 'Stored reference readings' });
+    expect(await within(stored).findByText(/^[+−]\d+\.\d %$/)).toBeInTheDocument();
+  });
+
+  it('checks the mapping points and has no filter fields any more', async () => {
     await open();
     const form = await screen.findByRole('form', { name: 'Sensor mapping' });
-    const lp = within(form).getByLabelText(/Low-pass in front of the pin/);
-    expect(lp).toHaveValue('338.6');
-    await userEvent.clear(lp);
-    expect(within(form).getByRole('button', { name: 'Save mapping' })).toBeEnabled();
-    await userEvent.type(lp, '0');
+    expect(within(form).queryByLabelText(/Low-pass/)).toBeNull();
+    const b = within(form).getByLabelText('Point B · volts at the ADC input (V)');
+    expect(b).toHaveValue('5');
+    await userEvent.clear(b);
+    await userEvent.type(b, '0');
     expect(within(form).getByRole('button', { name: 'Save mapping' })).toBeDisabled();
-  });
-
-  it('tells what was corrected in the live reading', async () => {
-    await open();
-    const card = await screen.findByRole('region', { name: /Reference sensor/ });
-    await userEvent.click(within(card).getByRole('button', { name: 'Start reading' }));
-    expect(await within(card).findByText(/Corrected for the ADS1115.s averaging, low-pass 339 Hz \(10/)).toBeInTheDocument();
-    await userEvent.click(within(card).getByRole('button', { name: 'Stop' }));
+    await userEvent.clear(b);
+    await userEvent.type(b, '4');
+    expect(within(form).getByRole('button', { name: 'Save mapping' })).toBeEnabled();
   });
 });

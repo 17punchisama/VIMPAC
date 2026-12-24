@@ -222,57 +222,65 @@ export interface DeviceDetails {
   timeSynced: boolean;
 }
 
-export type HsQuantity = 'accel_g' | 'velocity_mms';
-
 export interface HsPoint {
   /** volts at the ADS1115 input AIN0 */
   volts: number;
-  /** physical value at that voltage (g or mm/s, see HsQuantity) */
+  /** velocity RMS in mm/s at that voltage */
   value: number;
 }
 
-/** Straight line through two known points: volts at the ADC -> acceleration or velocity. */
+/** Straight line through two known points: volts at the ADC -> velocity RMS (mm/s). Field names as the API sends them. */
 export interface HsConfig {
-  quantity: HsQuantity;
   a: HsPoint;
   b: HsPoint;
-  /** -3 dB cutoff of the low-pass in front of the ADS1115 input, Hz; null = none (field names as the API sends them) */
-  lowpass_hz: number | null;
-  /** -3 dB cutoff of the AC-coupling high-pass, Hz; null = DC-coupled */
-  highpass_hz: number | null;
 }
 
-/** One second of the reference sensor (one channel). Velocity in mm/s, displacement peak-to-peak in µm. */
-export interface HsFrame {
-  elapsedSec: number;
-  rms: number;
-  displacement: number;
-  level: number;
-  min20: number;
-  mean20: number;
-  max20: number;
-  /** m/s² */
-  peakAccel: number;
-  /** percent of samples lost since the last frame */
-  dropPct: number;
-  clipping: boolean;
-  sampleRateHz: number;
-  adcBits: number;
-  /** what was divided out of this frame: the filters in front of the ADS1115 input */
-  correction: { lowpassHz: number | null; highpassHz: number | null };
-  waveform: { t: number[]; v: number[] };
-  spectrum: { hz: number[]; v: number[] };
-  peaks: { label: string; hz: number; v: number }[];
-  at: string;
+/** What one finished recording of the reference sensor stored. */
+export interface HsResult {
+  id: number;
+  mean_mms: number;
+  min_mms: number;
+  max_mms: number;
+  samples: number;
+  duration_s: number;
+  volts_mean: number;
+  /** some reading was outside the sensor's 0-5 V: check the wire, the pin and the supply */
+  out_of_range: boolean;
+}
+
+export interface HsSetup {
+  durationSec: number;
+  point: string;
+  machineId: string | null;
 }
 
 export interface HsState {
-  state: 'idle' | 'connecting' | 'running' | 'error';
+  state: 'idle' | 'connecting' | 'running' | 'done' | 'error';
   message: string | null;
-  frame: HsFrame | null;
+  progress: { elapsed_s: number; duration_s: number; samples: number } | null;
+  /** the latest single reading, mm/s from the saved mapping */
+  current: { volts: number; value: number } | null;
+  result: HsResult | null;
   config: HsConfig;
   /** false until a mapping was saved: the default is only a placeholder */
   configured: boolean;
+}
+
+/** A stored recording; `main` is the machine's latest saved session of the main sensor and how far it is from this one. */
+export interface HsReading {
+  id: number;
+  at: string;
+  time_synced: boolean;
+  machine_id: string | null;
+  point: string;
+  duration_s: number;
+  samples: number;
+  mean_mms: number;
+  min_mms: number;
+  max_mms: number;
+  out_of_range: boolean;
+  by: string;
+  main: { at: string; rms: number; diff_pct: number | null } | null;
 }
 
 export interface HsHandle {

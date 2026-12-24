@@ -1,116 +1,67 @@
-"""Reference sensor (HS-421T through an ADS1115): converter protocol, signal chain, session and endpoints."""
+"""Reference sensor (HS-421T 0-5 V velocity RMS through an ADS1115): converter, mapping, session, storage, endpoints."""
 
 from __future__ import annotations
 
-import math
-import struct
 import time
-from collections import deque
 
 import numpy as np
 import pytest
 
-from app.calibration import ads1115, hs
+from app.calibration import ads1115
 from app.calibration.hs import (
     HsConfigStore,
     HsError,
     HsMeasurer,
-    SampleClock,
-    SamplePlacer,
-    compute_hs_frame,
     default_config,
+    summarize,
     to_value,
     validate_config,
 )
 from app.interfaces import Services
 from app.manage import create_user
+from app.repositories import hs as hs_repo
 from tests.conftest import API, PASSWORD
 
-FS = 860.0
-G = 9.80665
-LSB = ads1115.FULL_SCALE_V / 32768
+CFG = {"a": {"volts": 0.0, "value": 0.0}, "b": {"volts": 5.0, "value": 20.0}}
 
 
-def counts_for(volts: np.ndarray) -> np.ndarray:
-    return np.clip(np.round(volts / LSB), -32768, 32767)
-
-
-def accel_counts(freq: float, amp_g: float, seconds: float, bias: float = 3.0, mv_per_g: float = 100.0) -> np.ndarray:
-    t = np.arange(int(seconds * FS)) / FS
-    return counts_for(bias + amp_g * mv_per_g / 1000.0 * np.sin(2 * np.pi * freq * t))
-
-
-CFG = {"quantity": "accel_g", "a": {"volts": 3.0, "value": 0.0}, "b": {"volts": 3.1, "value": 1.0}}
-
-
-# ---------------- converter protocol ----------------
-def test_line_request_and_events_match_the_kernel_layout():
-    req = ads1115.line_request(17)
-    assert len(req) == 592 and ads1115.GET_LINE_IOCTL == 0xC250B407  # GPIO_V2_GET_LINE_IOCTL
-    assert struct.unpack_from("=I", req, 0) == (17,) and struct.unpack_from("=II", req, 560) == (1, 64)
-    assert ads1115.EVENT.size == 48
-    two = ads1115.EVENT.pack(10, 2, 17, 1, 1) + ads1115.EVENT.pack(20, 2, 17, 5, 5)
-    assert ads1115.last_event(two) == (5, 20)  # the newest one: its conversion is the one in the register
-    assert ads1115.last_event(b"") is None
-
-
-def test_conversion_register_is_signed():
+# ---------------- converter ----------------
+def test_conversion_register_is_signed_and_scaled_for_five_volts():
     assert [ads1115.signed16(hi, lo) for hi, lo in ((0x7F, 0xFF), (0x80, 0x00), (0xFF, 0xFF), (0, 1))] == [
         32767,
         -32768,
         -1,
         1,
     ]
+    assert ads1115.counts_to_volts(26667) == pytest.approx(5.0, abs=1e-3)  # +-6.144 V range reaches the 5 V output
+    assert ads1115.counts_to_volts(32768) == pytest.approx(6.144)
 
 
-def test_clock_measures_the_real_rate_even_with_missed_pulses():
-    c = SampleClock()
-    period_ns = 1e9 / 790  # a chip running slow
-    for n in (1, 2, 3, 500, 1581):
-        c.add(n, int(n * period_ns))
-    assert c.span_s() == pytest.approx(2.0, rel=1e-6)
-    assert c.rate() == pytest.approx(790, rel=1e-6)
+def test_config_words_use_polling_only():
+    # AIN0/GND, +-6.144 V, continuous, 128 SPS, comparator (ALERT pin) disabled
+    assert ads1115.CONFIG_RUN == 0b0100_000_0_100_0_0_0_11
+    assert ads1115.CONFIG_POWER_DOWN & 0x8000 == 0  # no conversion is started when powering down
+    assert ads1115.CONFIG_POWER_DOWN & 0x0100  # single-shot mode: the chip idles
 
 
-def test_placer_interpolates_gaps_and_reports_loss():
-    p = SamplePlacer(100)
-    p.add(0, 0)
-    assert p.add(4, 50) == 4  # 3 samples missing: 3 interpolated + the new one
-    assert list(p.counts) == [0.0, 12.5, 25.0, 37.5, 50.0]
-    assert p.drain_loss() == pytest.approx(100 * 3 / 5)
-    assert p.drain_loss() == 0.0
-
-
-def test_placer_handles_sequence_wrap_and_restart():
-    p = SamplePlacer(1000)
-    p.add(65535, 1)
-    assert p.add(0, 2) == 1  # wrap-around is not a gap
-    for i in range(3):
-        p.add(i + 1, 3)
-    p.add(5000, 9)  # far jump: a long stall
-    assert list(p.counts) == [9.0]
-
-
-# ---------------- configuration ----------------
+# ---------------- mapping ----------------
 def test_mapping_is_a_line_through_two_points():
-    v = to_value(np.array([3.0, 3.1, 2.9]), CFG)
-    assert v == pytest.approx([0.0, 1.0, -1.0])
-    ma = {
-        "quantity": "velocity_mms",
-        "a": {"volts": 0.6, "value": 0.0},
-        "b": {"volts": 3.0, "value": 25.0},
-    }  # 4-20 mA, 150 ohm
-    assert to_value(np.array([0.6, 1.8, 3.0]), ma) == pytest.approx([0.0, 12.5, 25.0])
+    assert to_value(2.5, CFG) == pytest.approx(10.0)
+    assert to_value(0.0, CFG) == 0.0
+    assert to_value(5.0, CFG) == pytest.approx(20.0)
+    four_to_20ma = {"a": {"volts": 0.4, "value": 0.0}, "b": {"volts": 2.0, "value": 20.0}}  # 4-20 mA over 100 ohm
+    assert to_value(1.2, four_to_20ma) == pytest.approx(10.0)
 
 
 @pytest.mark.parametrize(
     "bad",
     [
-        {**CFG, "quantity": "jerk"},
-        {**CFG, "b": {"volts": 3.0, "value": 1.0}},
-        {**CFG, "b": {"volts": 3.1, "value": 0.0}},
-        {**CFG, "a": {"volts": float("nan"), "value": 0.0}},
-        {"quantity": "accel_g"},
+        {},
+        {"a": {"volts": 1, "value": 0}},
+        {"a": {"volts": 1, "value": 0}, "b": {"volts": 1, "value": 5}},
+        {"a": {"volts": 1, "value": 3}, "b": {"volts": 2, "value": 3}},
+        {"a": {"volts": "x", "value": 0}, "b": {"volts": 2, "value": 5}},
+        {"a": {"volts": float("nan"), "value": 0}, "b": {"volts": 2, "value": 5}},
     ],
 )
 def test_bad_mapping_is_rejected(bad):
@@ -119,137 +70,50 @@ def test_bad_mapping_is_rejected(bad):
 
 
 def test_store_falls_back_to_placeholder_until_saved(tmp_path):
-    st = HsConfigStore(str(tmp_path / "collect"))
-    assert not st.configured() and st.load() == default_config()
-    cfg = {**CFG, "quantity": "velocity_mms"}
-    st.save(cfg)
-    assert st.configured() and st.load() == {**cfg, "lowpass_hz": None, "highpass_hz": None}
-    (tmp_path / "collect" / hs.CONFIG_NAME).write_text("{broken", encoding="utf-8")
-    assert st.load() == default_config()
+    store = HsConfigStore(str(tmp_path))
+    assert store.load() == default_config() and not store.configured()
+    store.save({"a": {"volts": 0.0, "value": 0.0}, "b": {"volts": 5.0, "value": 25.0}})
+    assert store.configured() and store.load()["b"]["value"] == 25.0
+    (tmp_path / "hs_config.json").write_text("{broken", encoding="utf-8")
+    assert store.load() == default_config()
 
 
-# ---------------- signal ----------------
-def frame_of(counts, cfg=CFG, setup=None):
-    return compute_hs_frame(counts, FS, cfg, setup or {}, deque(maxlen=20), 6.0, 0.0)
+# ---------------- summary ----------------
+def test_summary_is_mean_and_min_max_of_one_second_averages():
+    # 10 readings per second: 1 V for two seconds, 3 V for one second
+    volts = [1.0] * 20 + [3.0] * 10
+    s = summarize(volts, CFG, 10.0)
+    assert s["mean_mms"] == pytest.approx(to_value(5 / 3, CFG))
+    assert s["min_mms"] == pytest.approx(4.0) and s["max_mms"] == pytest.approx(12.0)
+    assert s["samples"] == 30 and s["out_of_range"] is False
 
 
-def test_acceleration_sine_gives_the_velocity_and_displacement_of_the_formula():
-    f, a = 50.0, 0.5  # 0.5 g peak at 50 Hz
-    fr = frame_of(accel_counts(f, a, 6.0))
-    v_peak = a * G / (2 * math.pi * f) * 1000  # mm/s
-    assert fr["rms"] == pytest.approx(v_peak / math.sqrt(2), rel=0.02)
-    assert fr["displacement"] == pytest.approx(2 * a * G / (2 * math.pi * f) ** 2 * 1e6, rel=0.03)
-    assert fr["peakAccel"] == pytest.approx(a * G, rel=0.03)
-    hz = np.array(fr["spectrum"]["hz"])
-    assert hz[int(np.argmax(fr["spectrum"]["v"]))] == pytest.approx(f, abs=0.5)
-    assert max(fr["spectrum"]["v"]) == pytest.approx(v_peak, rel=0.05)
-    assert fr["adcBits"] == 16 and not fr["clipping"] and fr["sampleRateHz"] == FS
-    assert len(fr["waveform"]["t"]) == len(fr["waveform"]["v"]) == 300
+def test_a_single_noisy_reading_is_diluted_in_min_max():
+    volts = [2.5] * 29 + [2.9]  # one reading 1.6 mm/s too high
+    s = summarize(volts, CFG, 10.0)
+    assert s["max_mms"] == pytest.approx(10.16) and s["min_mms"] == pytest.approx(10.0)
 
 
-def test_dc_bias_is_not_vibration():
-    fr = frame_of(accel_counts(40.0, 0.2, 6.0, bias=2.7))  # bias far from the mapping's zero point
-    assert fr["rms"] == pytest.approx(0.2 * G / (2 * math.pi * 40) * 1000 / math.sqrt(2), rel=0.02)
+@pytest.mark.parametrize("v", [-0.5, 5.6])
+def test_readings_outside_the_output_range_are_flagged(v):
+    assert summarize([2.0] * 9 + [v], CFG, 10.0)["out_of_range"] is True
 
 
-def test_velocity_output_is_used_as_velocity():
-    f, v_peak = 80.0, 4.0  # mm/s, sensor with 0.1 V per mm/s about 1 V
-    t = np.arange(6000) / FS
-    counts = counts_for(1.0 + 0.1 * v_peak * np.sin(2 * np.pi * f * t))
-    cfg = {"quantity": "velocity_mms", "a": {"volts": 1.0, "value": 0.0}, "b": {"volts": 2.0, "value": 10.0}}
-    fr = frame_of(counts, cfg)
-    assert fr["rms"] == pytest.approx(v_peak / math.sqrt(2), rel=0.03)
-    assert fr["peakAccel"] == pytest.approx(v_peak / 1000 * 2 * math.pi * f, rel=0.05)
-    assert fr["displacement"] == pytest.approx(2 * v_peak / 1000 / (2 * math.pi * f) * 1e6, rel=0.05)
-
-
-def test_rpm_peaks_and_clipping_and_too_short():
-    fr = frame_of(accel_counts(25.0, 0.3, 6.0), setup={"rpm": 1500, "supply_hz": None})
-    assert [p["label"] for p in fr["peaks"]][0].startswith("1×")
-    assert fr["peaks"][0]["hz"] == 25.0 and fr["peaks"][0]["v"] > 0.5
-    assert frame_of(accel_counts(25.0, 30.0, 6.0))["clipping"]  # 30 g would swing +-3 V past the rails
-    assert frame_of(accel_counts(25.0, 4.0, 6.0))["clipping"]  # 3.0 V + 0.4 V is past the 3.3 V supply
-    assert not frame_of(accel_counts(25.0, 2.0, 6.0))["clipping"]
-    assert frame_of(accel_counts(25.0, 0.3, 3.0)) is None
-
-
-# ---------------- the known response of the chain is divided out ----------------
-def through_the_chain(freq: float, amp_g: float, lowpass: float | None, highpass: float | None) -> np.ndarray:
-    """What the ADS1115 delivers for a sensor sine: optional RC low-pass and AC-coupling high-pass (exact first-order
-    responses on a periodic signal), then the average over each conversion period. 6 s, whole cycles."""
-    over = 16  # simulation points per conversion
-    n = int(6 * FS) * over
-    t = np.arange(n) / (FS * over)
-    x = amp_g * 0.1 * np.sin(2 * np.pi * freq * t)
-    f = np.fft.rfftfreq(n, 1.0 / (FS * over))
-    h = np.ones_like(f, dtype=complex)
-    if lowpass:
-        h /= 1 + 1j * f / lowpass
-    if highpass:
-        h *= (1j * f / highpass) / (1 + 1j * f / highpass)
-    v = np.fft.irfft(np.fft.rfft(x) * h, n=n)
-    return (3.0 + v.reshape(-1, over).mean(axis=1)) / LSB
-
-
-def peak_velocity(counts: np.ndarray, cfg: dict) -> float:
-    fr = compute_hs_frame(counts, FS, cfg, {}, deque(maxlen=20), 6.0, 0.0)
-    return fr["rms"] * math.sqrt(2)  # peak of the sine; the drawn spectrum stops at 200 Hz, the RMS covers the band
-
-
-@pytest.mark.parametrize("freq", [25.0, 50.0, 100.0, 150.0, 200.0, 240.0])
-def test_amplitude_is_true_across_the_band_after_the_correction(freq):
-    lp, hp = 338.6, 1.6
-    truth = 0.5 * G / (2 * math.pi * freq) * 1000  # mm/s peak for a 0.5 g sine
-    counts = through_the_chain(freq, 0.5, lp, hp)
-    fixed = {**CFG, "lowpass_hz": lp, "highpass_hz": hp}
-    assert peak_velocity(counts, fixed) == pytest.approx(truth, rel=0.02)
-
-
-def test_correction_is_reported():
-    counts = through_the_chain(100.0, 0.5, None, None)
-    off = compute_hs_frame(counts, FS, CFG, {}, deque(maxlen=20), 6.0, 0.0)
-    assert off["correction"] == {"lowpassHz": None, "highpassHz": None}
-    on = compute_hs_frame(counts, FS, {**CFG, "lowpass_hz": 338.6}, {}, deque(maxlen=20), 6.0, 0.0)
-    assert on["correction"]["lowpassHz"] == 338.6
-
-
-def test_correction_leaves_other_frequencies_and_noise_outside_the_band_alone():
-    x = np.random.default_rng(1).normal(size=(5160, 1))
-    y = hs.equalize(x, FS, 338.6, 1.6)
-    spec_x, spec_y = np.fft.rfft(x, axis=0), np.fft.rfft(y, axis=0)
-    freqs = np.fft.rfftfreq(5160, 1 / FS)
-    out = freqs > 260
-    assert np.allclose(spec_x[out], spec_y[out])  # nothing above the band is boosted
-
-
-def test_filter_cutoffs_are_validated_and_optional():
-    legacy = {k: CFG[k] for k in ("quantity", "a", "b")}
-    ok = validate_config(legacy)
-    assert ok["lowpass_hz"] is None and ok["highpass_hz"] is None
-    assert validate_config({**CFG, "lowpass_hz": 723.4})["lowpass_hz"] == 723.4
-    for bad in (0, -5, float("nan"), "x", 1e9):
-        with pytest.raises(HsError):
-            validate_config({**CFG, "lowpass_hz": bad})
+def test_no_readings_is_an_error():
+    with pytest.raises(HsError):
+        summarize([], CFG)
 
 
 # ---------------- session ----------------
 class FakeAdc:
-    """Plays the ADS1115: one numbered, timestamped sample per pulse, as fast as they are read."""
+    def __init__(self, volts: float = 2.5, fail_after: int | None = None) -> None:
+        self.volts, self.fail_after, self.reads, self.closed = volts, fail_after, 0, False
 
-    def __init__(self, counts: np.ndarray, silent_after: int | None = None) -> None:
-        self.counts, self.pos, self.closed = counts, 0, False
-        self.silent_after = silent_after
-
-    def read(self, timeout: float) -> list[tuple[int, int, int]]:
-        if self.silent_after is not None and self.pos >= self.silent_after:
-            time.sleep(0.01)
-            return []
-        time.sleep(0.001)
-        out = []
-        for _ in range(250):
-            out.append((self.pos + 1, int(self.counts[self.pos % len(self.counts)]), int(self.pos * 1e9 / FS)))
-            self.pos += 1
-        return out
+    def read_volts(self) -> float:
+        self.reads += 1
+        if self.fail_after is not None and self.reads > self.fail_after:
+            raise OSError("i2c")
+        return self.volts
 
     def close(self) -> None:
         self.closed = True
@@ -260,62 +124,95 @@ def wait_for(cond, seconds=8.0):
     while time.monotonic() < end:
         if cond():
             return True
-        time.sleep(0.02)
+        time.sleep(0.01)
     return False
 
 
-def test_session_streams_frames_then_releases_the_port(tmp_path):
-    adc = FakeAdc(accel_counts(50.0, 0.5, 6.0))
-    m = HsMeasurer(HsConfigStore(str(tmp_path)), lambda: adc)
-    m.start({"rpm": None, "supply_hz": None})
-    assert wait_for(lambda: m.frame()["frame"] is not None)
+def fast(tmp_path, adc, on_done=None, **kw):
+    """A measurer whose clock runs 100 times faster, so a 10 s recording takes 0.1 s."""
+    saved: list[tuple[dict, dict]] = []
+
+    def done(setup, result):
+        saved.append((setup, result))
+        return len(saved)
+
+    m = HsMeasurer(
+        HsConfigStore(str(tmp_path)),
+        lambda: adc,
+        on_done or done,
+        poll_hz=10.0,
+        perf=lambda: time.monotonic() * 100,
+        **kw,
+    )
+    return m, saved
+
+
+def test_recording_ends_by_itself_stores_and_releases_the_converter(tmp_path):
+    adc = FakeAdc(2.5)
+    m, saved = fast(tmp_path, adc)
+    m.start({"duration_s": 10, "point": "motor 1"})
+    assert wait_for(lambda: m.frame()["state"] == "done")
     st = m.frame()
-    assert st["state"] == "running" and st["configured"] is False and st["config"] == default_config()
-    assert st["frame"]["rms"] == pytest.approx(0.5 * G / (2 * math.pi * 50) * 1000 / math.sqrt(2), rel=0.03)
-    assert st["frame"]["dropPct"] == 0.0
-    m.stop()
+    assert st["result"]["mean_mms"] == pytest.approx(10.0) and st["result"]["id"] == 1
+    assert st["configured"] is False and st["config"] == default_config()
+    assert len(saved) == 1 and saved[0][0]["point"] == "motor 1"
     assert adc.closed and not m.running()
-    assert m.frame()["state"] == "idle"
 
 
-def test_missing_port_is_reported_as_unavailable(tmp_path):
+def test_progress_and_current_value_are_reported(tmp_path):
+    m, _ = fast(tmp_path, FakeAdc(1.0))
+    m.start({"duration_s": 10})
+    assert wait_for(lambda: m.frame()["current"] is not None)
+    st = m.frame()
+    assert st["current"] == {"volts": 1.0, "value": pytest.approx(4.0)}
+    assert st["progress"]["duration_s"] == 10
+    m.stop()
+
+
+def test_stopping_early_stores_nothing(tmp_path):
+    adc = FakeAdc()
+    m, saved = fast(tmp_path, adc)
+    m.start({"duration_s": 600})
+    assert wait_for(lambda: m.frame()["state"] == "running")
+    m.stop()
+    assert saved == [] and adc.closed and m.frame()["state"] == "idle"
+
+
+def test_missing_converter_is_reported_as_unavailable(tmp_path):
     def broken():
         raise HsError("hs_unavailable")
 
-    m = HsMeasurer(HsConfigStore(str(tmp_path)), broken)
-    m.start({})
-    assert wait_for(lambda: m.frame()["state"] == "error")
-    assert m.frame()["message"] == "hs_unavailable" and m.frame()["frame"] is None
-
-
-def test_pulses_stopping_is_an_error(tmp_path, monkeypatch):
-    monkeypatch.setattr(hs, "NO_DATA_S", 0.3)
-    adc = FakeAdc(accel_counts(50.0, 0.5, 6.0), silent_after=1000)
-    m = HsMeasurer(HsConfigStore(str(tmp_path)), lambda: adc)
-    m.start({})
+    m = HsMeasurer(HsConfigStore(str(tmp_path)), broken, lambda s, r: 1)
+    m.start({"duration_s": 10})
     assert wait_for(lambda: m.frame()["state"] == "error")
     assert m.frame()["message"] == "hs_unavailable"
-    assert adc.closed
 
 
-def test_no_pulses_at_all_is_an_error(tmp_path, monkeypatch):
-    monkeypatch.setattr(hs, "NO_DATA_S", 0.3)
-    adc = FakeAdc(accel_counts(50.0, 0.5, 1.0), silent_after=0)
-    m = HsMeasurer(HsConfigStore(str(tmp_path)), lambda: adc)
-    m.start({})
+def test_i2c_failure_midway_is_an_error_and_nothing_is_stored(tmp_path):
+    adc = FakeAdc(fail_after=5)
+    m, saved = fast(tmp_path, adc)
+    m.start({"duration_s": 600})
     assert wait_for(lambda: m.frame()["state"] == "error")
-    assert m.frame()["message"] == "hs_unavailable" and adc.closed
+    assert m.frame()["message"] == "hs_unavailable" and saved == [] and adc.closed
 
 
-def test_session_ends_when_nobody_polls(tmp_path):
+def test_recording_ends_when_nobody_polls(tmp_path):
     t = [0.0]
-    adc = FakeAdc(accel_counts(50.0, 0.5, 6.0))
-    m = HsMeasurer(HsConfigStore(str(tmp_path)), lambda: adc, idle_timeout_s=30.0, perf=lambda: t[0])
-    m.start({})
-    assert wait_for(lambda: m._state["frame"] is not None)  # noqa: SLF001
+    adc = FakeAdc()
+    saved: list = []
+    m = HsMeasurer(
+        HsConfigStore(str(tmp_path)),
+        lambda: adc,
+        lambda s, r: saved.append(r) or 1,
+        idle_timeout_s=30.0,
+        poll_hz=1000.0,
+        perf=lambda: t[0],
+    )
+    m.start({"duration_s": 600})
+    assert wait_for(lambda: adc.reads > 0)
     t[0] = 100.0  # the browser went away
     assert wait_for(lambda: not m.running())
-    assert adc.closed
+    assert adc.closed and saved == []
 
 
 # ---------------- endpoints ----------------
@@ -332,6 +229,8 @@ ROUTES = [
     ("post", "/calibration/hs/start", {}),
     ("get", "/calibration/hs/frame", None),
     ("post", "/calibration/hs/stop", None),
+    ("get", "/calibration/hs/readings", None),
+    ("delete", "/calibration/hs/readings/1", None),
 ]
 
 
@@ -343,26 +242,81 @@ def test_endpoints_need_a_session_and_the_super_admin_role(make_client, method, 
     assert getattr(c, method)(f"{API}{path}", **({"json": body} if body is not None else {})).status_code == 403
 
 
-def test_super_admin_configures_and_runs_the_reference_sensor(make_client, tmp_path):
-    adc = FakeAdc(accel_counts(50.0, 0.5, 6.0))
-    store = HsConfigStore(str(tmp_path / "cfg"))
-    c = make_client(Services(hs=HsMeasurer(store, lambda: adc)))
+def make_app_client(make_client, tmp_path, adc):
+    holder: list = []
+
+    def store(setup, result):
+        with holder[0].app.state.ctx.db.transaction() as conn:
+            return hs_repo.add(conn, setup, result, setup["by"], setup["time_synced"])
+
+    m = HsMeasurer(
+        HsConfigStore(str(tmp_path / "cfg")), lambda: adc, store, poll_hz=10.0, perf=lambda: time.monotonic() * 100
+    )
+    c = make_client(Services(hs=m))
+    holder.append(c)
+    return c
+
+
+def test_super_admin_configures_records_and_deletes(make_client, tmp_path):
+    adc = FakeAdc(2.5)
+    c = make_app_client(make_client, tmp_path, adc)
     sign_in(c, "boss", "super_admin")
     assert c.get(f"{API}/calibration/hs/config").json() == default_config()
-    assert default_config()["lowpass_hz"] == 338.6
-    r = c.put(f"{API}/calibration/hs/config", json=CFG)
-    assert r.status_code == 200 and r.json() == {**CFG, "lowpass_hz": None, "highpass_hz": None}
-    both = {**CFG, "lowpass_hz": 338.6, "highpass_hz": 1.6}
-    assert c.put(f"{API}/calibration/hs/config", json=both).json() == both
-    assert c.put(f"{API}/calibration/hs/config", json={**CFG, "lowpass_hz": 0}).status_code == 422
+    assert c.put(f"{API}/calibration/hs/config", json=CFG).json() == CFG
     assert c.put(f"{API}/calibration/hs/config", json={**CFG, "b": CFG["a"]}).status_code == 422
     assert c.put(f"{API}/calibration/hs/config", json={**CFG, "extra": 1}).status_code == 422
-    assert c.post(f"{API}/calibration/hs/start", json={"rpm": 1500}).status_code == 202
-    assert wait_for(lambda: c.get(f"{API}/calibration/hs/frame").json()["frame"] is not None)
+    for bad in ({"duration_s": 5}, {"duration_s": 601}, {"machine_id": "../x"}, {"rpm": 1500}):
+        assert c.post(f"{API}/calibration/hs/start", json=bad).status_code == 422
+    assert c.post(f"{API}/calibration/hs/start", json={"machine_id": "nope"}).status_code == 404
+
+    assert c.post(f"{API}/calibration/hs/start", json={"duration_s": 10, "point": "motor 1"}).status_code == 202
+    assert wait_for(lambda: c.get(f"{API}/calibration/hs/frame").json()["state"] == "done")
     body = c.get(f"{API}/calibration/hs/frame").json()
-    assert body["state"] == "running" and body["configured"] is True
-    assert body["frame"]["peaks"][0]["hz"] == 25.0
-    assert c.post(f"{API}/calibration/hs/stop").status_code == 204
+    assert body["configured"] is True and body["result"]["mean_mms"] == pytest.approx(10.0)
     assert adc.closed
+
+    rows = c.get(f"{API}/calibration/hs/readings").json()
+    assert len(rows) == 1 and rows[0]["point"] == "motor 1" and rows[0]["by"] == "boss"
+    assert rows[0]["mean_mms"] == pytest.approx(10.0) and rows[0]["main"] is None
+    assert c.delete(f"{API}/calibration/hs/readings/{rows[0]['id']}").status_code == 204
+    assert c.delete(f"{API}/calibration/hs/readings/{rows[0]['id']}").status_code == 404
+    assert c.get(f"{API}/calibration/hs/readings").json() == []
     actions = [a["action"] for a in c.get(f"{API}/audit").json()]
-    assert "calibration.hs_config" in actions and "calibration.hs_start" in actions
+    assert {"calibration.hs_config", "calibration.hs_start", "calibration.hs_delete"} <= set(actions)
+
+
+def test_reading_is_paired_with_the_main_sensor_of_the_same_machine(make_client, tmp_path):
+    c = make_app_client(make_client, tmp_path, FakeAdc(2.5))  # 10 mm/s with the default mapping
+    sign_in(c, "boss", "super_admin")
+    machine = {
+        "id": "M1",
+        "name": "Pump",
+        "kw": 5,
+        "base": "rigid",
+        "rpm": None,
+        "supply_hz": None,
+        "custom_limit": None,
+    }
+    assert c.post(f"{API}/measure/machines", json=machine).status_code in (200, 201)
+    session = {"machine_id": "M1", "at": "2026-12-24T03:00:00Z", "duration_s": 60, "rms": 11.0}
+    assert c.post(f"{API}/measure/sessions", json=session).status_code == 201
+    assert c.post(f"{API}/calibration/hs/start", json={"duration_s": 10, "machine_id": "M1"}).status_code == 202
+    assert wait_for(lambda: c.get(f"{API}/calibration/hs/frame").json()["state"] == "done")
+    main = c.get(f"{API}/calibration/hs/readings").json()[0]["main"]
+    assert main["rms"] == 11.0 and main["diff_pct"] == pytest.approx(10.0)  # (11 - 10) / 10
+
+
+def test_converter_error_shows_in_the_frame(make_client, tmp_path):
+    def broken():
+        raise HsError("hs_unavailable")
+
+    m = HsMeasurer(HsConfigStore(str(tmp_path / "cfg")), broken, lambda s, r: 1)
+    c = make_client(Services(hs=m))
+    sign_in(c, "boss", "super_admin")
+    assert c.post(f"{API}/calibration/hs/start", json={}).status_code == 202
+    assert wait_for(lambda: c.get(f"{API}/calibration/hs/frame").json()["state"] == "error")
+    assert c.get(f"{API}/calibration/hs/frame").json()["message"] == "hs_unavailable"
+
+
+def test_numpy_is_not_leaking_into_json():
+    assert isinstance(summarize([1.0] * 10, CFG)["mean_mms"], float) and np.isfinite(1.0)

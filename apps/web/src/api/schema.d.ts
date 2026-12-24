@@ -2266,9 +2266,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Reference sensor (Hansford HS-421T through an ADS1115 ADC on I2C): how volts at the ADC map to the
-         *     physical value. super_admin only. Stored in the collect folder; defaults are placeholders to be set from the
-         *     datasheet (docs/hs-reference-setup.md).
+         * Reference sensor (Hansford HS-421T, 0-5 V velocity RMS output, read by an ADS1115 ADC on the MPU-6050's I2C bus
+         *     with no ALERT/RDY wire): how volts at the ADC map to mm/s. super_admin only. Stored in the collect folder; the
+         *     default (0 V = 0 mm/s, 5 V = 20 mm/s) is a placeholder to be checked against the sensor label (docs/hs-reference-setup.md).
          */
         get: {
             parameters: {
@@ -2335,10 +2335,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Start live reading of the reference sensor (super_admin, audited). Starts the ADS1115
-         *     (I2C bus env VIMPAC_HS_I2C_BUS, ready pin VIMPAC_HS_RDY_GPIO); it does not touch the MPU-6050, so a live measurement and this
-         *     can run together. A running session is restarted. 503 hs_unavailable is reported through the frame state
-         *     (error / message). If nothing polls /calibration/hs/frame for 30 s the session ends by itself.
+         * Record the reference sensor for `duration_s` seconds (super_admin, audited). The ADS1115 is polled over I2C
+         *     (bus env VIMPAC_HS_I2C_BUS) about ten times a second; when the time is up the result is stored (table
+         *     hs_readings) by itself. It does not touch the MPU-6050: the two sensors are recorded one at a time and compared
+         *     afterwards from their stored results, never live. A running recording is restarted. A converter that cannot be
+         *     read is reported through the frame state (error / hs_unavailable). If nothing polls /calibration/hs/frame for
+         *     30 s the recording is dropped and nothing is stored.
          */
         post: {
             parameters: {
@@ -2350,8 +2352,15 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        rpm?: number | null;
-                        supply_hz?: number | null;
+                        /** @default 30 */
+                        duration_s?: number;
+                        /**
+                         * @description Measurement point
+                         * @default
+                         */
+                        point?: string;
+                        /** @description Measure machine the sensor is on; pairs the reading with that machine's main-sensor sessions. 404 not_found when unknown. */
+                        machine_id?: string | null;
                     };
                 };
             };
@@ -2364,6 +2373,8 @@ export interface paths {
                     content?: never;
                 };
                 403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                422: components["responses"]["Error"];
             };
         };
         delete?: never;
@@ -2379,7 +2390,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Latest state and frame (poll about once a second). Also keeps the session alive. super_admin only. */
+        /** Latest state of the recording (poll about once a second). Also keeps it alive. super_admin only. */
         get: {
             parameters: {
                 query?: never;
@@ -2418,7 +2429,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Stop reading the reference sensor and close the serial port. Always 204 (super_admin). */
+        /** Stop recording and release the converter; nothing is stored. Always 204 (super_admin). */
         post: {
             parameters: {
                 query?: never;
@@ -2439,6 +2450,84 @@ export interface paths {
             };
         };
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calibration/hs/readings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stored reference-sensor recordings, newest first (super_admin). When a reading names a machine, `main` is that
+         *     machine's latest saved session of the main sensor (MPU-6050) and its difference from the reference.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HsReading"][];
+                    };
+                };
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calibration/hs/readings/{reading_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete one stored reading (super_admin, audited). */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    reading_id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deleted */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -2856,85 +2945,74 @@ export interface components {
         HsPoint: {
             /** @description Voltage at the ADS1115 input AIN0 */
             volts: number;
-            /** @description Physical value at that voltage */
+            /** @description Velocity RMS in mm/s at that voltage */
             value: number;
         };
         /**
-         * @description Straight line through two known points (value = a.value + (volts - a.volts) * (b.value - a.value) / (b.volts - a.volts)).
-         *     Works for a voltage output (e.g. 100 mV/g about a 3 V bias) and for 4-20 mA through a shunt resistor.
+         * @description Straight line through two known points: mm/s = a.value + (volts - a.volts) * (b.value - a.value) / (b.volts - a.volts).
+         *     For the 0-5 V output of a 0-20 mm/s sensor: A = 0 V -> 0 mm/s, B = 5 V -> 20 mm/s.
          */
         HsConfig: {
-            /**
-             * @description What the sensor outputs. accel_g is integrated once for velocity; velocity_mms is used as velocity and differentiated for acceleration.
-             * @enum {string}
-             */
-            quantity: "accel_g" | "velocity_mms";
             a: components["schemas"]["HsPoint"];
             b: components["schemas"]["HsPoint"];
-            /**
-             * @description -3 dB cutoff of the analog low-pass in front of the ADS1115 input (RC: 1 / (2 pi R C)), or null for none.
-             *     Together with the ADS1115's averaging over one conversion it lowers the reading as frequency rises; the device
-             *     divides that known response out inside 10-250 Hz (zero-phase, magnitude only) so velocity, displacement
-             *     and spectrum are not read low. Absent = null = no correction for this filter.
-             */
-            lowpass_hz?: number | null;
-            /** @description -3 dB cutoff of the AC-coupling high-pass in front of the ADS1115 input, or null for none (DC-coupled). Corrected the same way. */
-            highpass_hz?: number | null;
+        };
+        /** @description What a finished recording stored. */
+        HsResult: {
+            /** @description id in hs_readings */
+            id: number;
+            /** @description Velocity RMS */
+            mean_mms: number;
+            /** @description Smallest one-second average */
+            min_mms: number;
+            /** @description Largest one-second average */
+            max_mms: number;
+            samples: number;
+            duration_s: number;
+            volts_mean: number;
+            /** @description Some reading was outside -0.1 to 5.3 V */
+            out_of_range: boolean;
         };
         HsState: {
             /** @enum {string} */
-            state: "idle" | "connecting" | "running" | "error";
+            state: "idle" | "connecting" | "running" | "done" | "error";
             /** @description false until a mapping was saved with PUT /calibration/hs/config; the default is a placeholder and must not be trusted */
             configured: boolean;
-            /** @description error code: hs_unavailable (converter missing / no ready pulses), hs_bad_config, internal */
+            /** @description error code: hs_unavailable (converter missing or I2C failed), hs_bad_config, hs_no_data, internal */
             message: string | null;
-            frame: components["schemas"]["HsFrame"] | null;
+            progress: {
+                elapsed_s: number;
+                duration_s: number;
+                samples: number;
+            } | null;
+            current: {
+                volts: number;
+                /** @description mm/s from the saved mapping */
+                value: number;
+            } | null;
+            result: components["schemas"]["HsResult"] | null;
             config: components["schemas"]["HsConfig"];
         };
-        /**
-         * @description One second of the reference sensor, camelCase like LiveMeasureFrame. One channel: velocity in mm/s (band
-         *     10-250 Hz, same chain as the MPU-6050 so the two compare), displacement peak-to-peak in um, waveform last 3 s
-         *     at 100 points/s, spectrum 0-200 Hz step 0.5 Hz (peak mm/s). No gravity levelling and no noise profile.
-         */
-        HsFrame: {
-            elapsedSec: number;
-            /** @description Velocity RMS mm/s over the last 3 s */
-            rms: number;
-            /** @description Peak-to-peak displacement um over the last 3 s */
-            displacement: number;
-            level: number;
-            min20: number;
-            mean20: number;
-            max20: number;
-            /** @description Largest acceleration m/s^2 in the last 3 s */
-            peakAccel: number;
-            /** @description Percent of samples lost (ready pulses that could not be read) since the last frame */
-            dropPct: number;
-            /** @description The ADC reached either end of its input range */
-            clipping: boolean;
-            /** @description Converter rate measured from its ready pulses against the Pi's monotonic clock */
-            sampleRateHz: number;
-            /** @description What was divided out of this frame so the user can see it (the filters come from HsConfig; the converter averaging is always corrected). */
-            correction: {
-                lowpassHz: number | null;
-                highpassHz: number | null;
-            };
-            /** @description Resolution of one sample (16 for the ADS1115) */
-            adcBits: number;
-            waveform: {
-                t?: number[];
-                v?: number[];
-            };
-            spectrum: {
-                hz?: number[];
-                v?: number[];
-            };
-            peaks: {
-                label?: string;
-                hz?: number;
-                v?: number;
-            }[];
+        HsReading: {
+            id: number;
+            /** @description When the recording ended; best effort, see time_synced */
             at: string;
+            time_synced: boolean;
+            machine_id: string | null;
+            point: string;
+            duration_s: number;
+            samples: number;
+            mean_mms: number;
+            min_mms: number;
+            max_mms: number;
+            out_of_range: boolean;
+            by: string;
+            main: {
+                at: string;
+                /** @description The main sensor's saved velocity RMS */
+                rms: number;
+                /** @description (main - reference) / reference x 100; null when the reference is 0 */
+                diff_pct: number | null;
+            } | null;
         };
         /** @description WebSocket message. Shape TBD with sensor-signal. */
         LiveFrame: {

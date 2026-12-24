@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -17,11 +17,8 @@ class HsPointIn(_Strict):
 
 
 class HsConfigIn(_Strict):
-    quantity: Literal["accel_g", "velocity_mms"]
     a: HsPointIn
     b: HsPointIn
-    lowpass_hz: Annotated[float | None, Field(gt=0, le=100000)] = None
-    highpass_hz: Annotated[float | None, Field(gt=0, le=100000)] = None
 
     @model_validator(mode="after")
     def _distinct(self) -> HsConfigIn:
@@ -31,5 +28,6 @@ class HsConfigIn(_Strict):
 
 
 class HsStartRequest(_Strict):
-    rpm: Annotated[float | None, Field(gt=0, le=100000)] = None
-    supply_hz: Annotated[float | None, Field(gt=0, le=1000)] = None
+    duration_s: Annotated[int, Field(ge=10, le=600)] = 30
+    point: Annotated[str, Field(max_length=80)] = ""
+    machine_id: Annotated[str | None, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,31}$")] = None

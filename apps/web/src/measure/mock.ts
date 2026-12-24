@@ -27,8 +27,7 @@ import {
   type Profile,
   type Session,
   type HsConfig,
-  type HsFrame,
-  type HsState,
+  type HsReading,
 } from './types';
 import { ApiError } from '../api/client';
 import { dayKey } from './format';
@@ -216,37 +215,7 @@ function mockPreview({ sampleId, durationSec }: CollectFile): CollectPreview {
   };
 }
 
-/** A believable second of the reference sensor: a 25 Hz line (1× of 1500 rpm) plus a smaller 100 Hz one. */
-export function mockHsFrame(elapsedSec: number, rand: () => number): HsFrame {
-  const a1 = 1.8 * (0.97 + rand() * 0.06);
-  const a2 = 0.5;
-  const t = Array.from({ length: 300 }, (_, i) => elapsedSec - 3 + i / 100);
-  const v = t.map((x) => a1 * Math.sin(2 * Math.PI * 25 * x) + a2 * Math.sin(2 * Math.PI * 100 * x) + (rand() - 0.5) * 0.1);
-  const hz = Array.from({ length: 401 }, (_, i) => i * 0.5);
-  const spec = hz.map((f) => a1 * Math.exp(-(((f - 25) / 0.8) ** 2)) + a2 * Math.exp(-(((f - 100) / 0.8) ** 2)) + rand() * 0.02);
-  const rms = Math.sqrt((a1 * a1 + a2 * a2) / 2);
-  return {
-    elapsedSec,
-    rms,
-    displacement: 2 * (a1 / (2 * Math.PI * 25)) * 1000,
-    level: rms,
-    min20: rms * 0.97,
-    mean20: rms,
-    max20: rms * 1.03,
-    peakAccel: a1 * 2 * Math.PI * 25 * 0.001 + a2 * 2 * Math.PI * 100 * 0.001,
-    dropPct: 0,
-    clipping: false,
-    sampleRateHz: 860,
-    adcBits: 16,
-    correction: { lowpassHz: 338.6, highpassHz: null },
-    waveform: { t, v },
-    spectrum: { hz, v: spec },
-    peaks: [{ label: '1× รอบหมุน', hz: 25, v: a1 }],
-    at: new Date().toISOString(),
-  };
-}
-
-const HS_DEFAULT: HsConfig = { quantity: 'accel_g', a: { volts: 3.0, value: 0 }, b: { volts: 3.1, value: 1 }, lowpass_hz: 338.6, highpass_hz: null };
+const HS_DEFAULT: HsConfig = { a: { volts: 0, value: 0 }, b: { volts: 5, value: 20 } };
 
 export interface MockMeasureOptions {
   /** wall-clock ms between live frames */
@@ -262,6 +231,14 @@ export function createMockMeasureApi(opts: MockMeasureOptions = {}): MeasureApi 
   const history = buildHistory();
   let hsConfig: HsConfig = HS_DEFAULT;
   let hsConfigured = false;
+  let hsId = 0;
+  const hsReadings: HsReading[] = [];
+  /** the reading with the machine's latest saved main-sensor session, as the device pairs them */
+  const withMain = (r: HsReading): HsReading => {
+    const last = history.find((h) => h.machine.id === r.machine_id)?.sessions.at(-1);
+    if (!last) return r;
+    return { ...r, main: { at: last.at, rms: last.rms, diff_pct: r.mean_mms > 0 ? ((last.rms - r.mean_mms) / r.mean_mms) * 100 : null } };
+  };
   const collect: CollectOverview = { files: [...COLLECT_SEED], counts: { ...COUNT_SEED } };
   const net: NetworkOverview = {
     ssid: 'Factory-Line2',
@@ -385,23 +362,57 @@ export function createMockMeasureApi(opts: MockMeasureOptions = {}): MeasureApi 
       if (cfg.a.volts === cfg.b.volts || cfg.a.value === cfg.b.value) throw new ApiError('http', 422, 'invalid request: the two points must differ', 'validation_error');
       hsConfig = cfg;
       hsConfigured = true;
-      log('calibration.hs_config', 'hs', cfg.quantity);
+      log('calibration.hs_config', 'hs');
       return cfg;
     },
-    startHs(_setup, onState, onError) {
+    hsReadings: async () => {
+      if (role !== 'super_admin') throw new ApiError('http', 403, 'Super admin only', 'forbidden');
+      return hsReadings.map((r) => withMain(r));
+    },
+    deleteHsReading: async (id) => {
+      if (role !== 'super_admin') throw new ApiError('http', 403, 'Super admin only', 'forbidden');
+      const i = hsReadings.findIndex((r) => r.id === id);
+      if (i < 0) throw new ApiError('http', 404, 'reading not found', 'not_found');
+      hsReadings.splice(i, 1);
+      log('calibration.hs_delete', String(id));
+    },
+    startHs(setup, onState, onError) {
       if (role !== 'super_admin') {
         onError(new ApiError('http', 403, 'Calibration is for super admins only.', 'forbidden'));
         return { cancel: () => undefined };
       }
       const rand = rng(11);
       let elapsed = 0;
-      const emit = (): void => {
-        elapsed += 1;
-        const st: HsState = { state: 'running', message: null, frame: mockHsFrame(elapsed + 3, rand), config: hsConfig, configured: hsConfigured };
-        onState(st);
+      const tick = (): void => {
+        elapsed = Math.min(setup.durationSec, elapsed + collectSpeed);
+        const value = 4.2 + (rand() - 0.5) * 0.1;
+        const base = { message: null, config: hsConfig, configured: hsConfigured };
+        const progress = { elapsed_s: elapsed, duration_s: setup.durationSec, samples: Math.round(elapsed * 10) };
+        const current = { volts: value / 4, value };
+        if (elapsed < setup.durationSec) return onState({ ...base, state: 'running', progress, current, result: null });
+        clearInterval(timer);
+        const reading: HsReading = {
+          id: ++hsId,
+          at: new Date().toISOString(),
+          time_synced: true,
+          machine_id: setup.machineId,
+          point: setup.point,
+          duration_s: setup.durationSec,
+          samples: progress.samples,
+          mean_mms: 4.2,
+          min_mms: 4.15,
+          max_mms: 4.26,
+          out_of_range: false,
+          by: 'demo',
+          main: null,
+        };
+        hsReadings.unshift(reading);
+        log('calibration.hs_start', setup.machineId ?? 'hs');
+        const { id, mean_mms, min_mms, max_mms, samples, duration_s } = reading;
+        onState({ ...base, state: 'done', progress, current, result: { id, mean_mms, min_mms, max_mms, samples, duration_s, volts_mean: 1.05, out_of_range: false } });
       };
-      emit();
-      const timer = setInterval(emit, liveIntervalMs);
+      const timer = setInterval(tick, liveIntervalMs);
+      tick();
       return { cancel: () => clearInterval(timer) };
     },
     startCollect(cfg: CollectConfig, cb): CollectHandle {
